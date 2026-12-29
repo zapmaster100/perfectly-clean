@@ -53,7 +53,7 @@ test('guard blocks an audit, even on a fully dirty card',()=>{
   const id=s.players[0].row[0];
   G.move(s,0,id);
   G.move(s,0,'j1');
-  assert.throws(()=>G.move(s,0,id));
+  G.move(s,0,id);assert.equal(G.occupants(s,id).length,2);assert.equal(s.visits.length,0);
   idle(s);assert.equal(s.phase,'report');
   assert.equal(s.players[0].last.profit,6);
   assert.equal(s.reports[0][0].biggest,12);
@@ -139,4 +139,40 @@ test('staying on a card is a paid move, and leaving it opens it to the next visi
   assert.equal(G.targets(s,0)[id],0);
   G.move(s,0,'j0');
   assert.ok(G.targets(s,1)[id]!==undefined);
+});
+test('passing uses only the selected cop, keeps its location and costs nothing',()=>{
+  for(const n of [4,5]){
+    const s=start(n);initial(s);passAll(s);
+    const p=s.players[0],id=s.players[2].row[0];
+    p.cops[1]=id;delete p.offDuty;
+    const from=p.cops.slice();
+    G.passMove(s,1);assert.deepEqual(p.cops,from);assert.deepEqual(p.spent,[false,true]);
+    assert.equal(p.paid,0);assert.equal(p.cash,18);assert.equal(s.visits.length,0);
+    for(let i=1;i<n;i++)G.passMove(s,0);
+    assert.throws(()=>G.passMove(s,1));G.move(s,0,id);
+    assert.equal(s.visits.length,1);assert.equal(p.paid,9);
+    idle(s);assert.equal(s.phase,'claim');
+  }
+});
+test('a passed cop on its own business does not block a visit',()=>{
+  const s=start();initial(s);passAll(s);
+  const p=s.players[0],id=p.row[0];p.cops[0]=id;p.cash=0;
+  G.passMove(s,0);assert.equal(G.guarded(s,id),false);
+  G.passMove(s,0);G.move(s,0,id);assert.equal(s.visits.length,1);
+  idle(s);assert.equal(s.phase,'claim');
+});
+test('a shared visit has one auditor and closure returns every cop home',()=>{
+  const s=start();initial(s,[0,3]);passAll(s);const id=s.players[2].row[0];
+  G.move(s,0,id);G.move(s,0,id);G.passMove(s,0);G.passMove(s,0);G.move(s,1,id);
+  assert.equal(s.visits.length,1);assert.equal(s.visits[0].auditor,0);
+  assert.equal(G.occupants(s,id).length,3);assert.equal(s.players[0].paid,18);
+  idle(s);G.offer(s,0);G.decide(s,true);G.next(s);
+  assert.equal(s.results.length,1);assert.ok(!s.cards[id]);
+  assert.deepEqual(s.players[0].cops,['j0','j0']);assert.equal(s.players[1].cops[0],'j1');
+});
+test('a later guard cancels a pending visit and the shop earns normally',()=>{
+  const s=start();initial(s,[0,3]);passAll(s);const id=s.players[2].row[0];
+  G.move(s,0,id);G.passMove(s,0);G.move(s,0,id);
+  assert.equal(s.visits.length,0);idle(s);assert.equal(s.phase,'report');
+  assert.equal(s.players[2].last.gross,15);
 });

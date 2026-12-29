@@ -36,7 +36,7 @@ const Game = (() => {
       const left = deck.pop(), right = deck.pop();
       for (const card of [left,right]) s.cards[card.id] = {...card, owner:i, cubes:3};
       return {name:name.trim(), cash:18, reserve:0, row:[left.id,junction(i),right.id],
-        cops:[junction(i),junction(i)], spent:[false,false], paid:0, pending:0, last:null};
+        cops:[junction(i),junction(i)], spent:[false,false], offDuty:[false,false], paid:0, pending:0, last:null};
     });
     return s;
   }
@@ -53,8 +53,7 @@ const Game = (() => {
     });
     return graph;
   }
-  // The board and the move validator use the same shortest paths. Only the
-  // last stop has to be vacant and affordable; a route may pass any space.
+  // Only the last stop needs to be affordable. Occupants never block movement.
   function routes(s, from) {
     const graph=places(s), q=[from], paths={[from]:[from]};
     for (const id of q) {
@@ -74,12 +73,22 @@ const Game = (() => {
     s.players.forEach((p,i)=>p.cops.forEach((pos,n)=>{ if (pos===id) out.push({i,n}); }));
     return out;
   }
+  function guarded(s, id) {
+    const owner=s.players[s.cards[id].owner];
+    return owner.cops.some((pos,n)=>pos===id && owner.spent[n] && !owner.offDuty?.[n]);
+  }
+  // One paid visitor leads each visit. A paid guard can cancel it in either order.
+  function duty(s, i, id) {
+    if (isJunction(id)) return 'wait';
+    if (s.cards[id].owner===i) return 'guard';
+    if (guarded(s,id)) return 'blocked';
+    return s.visits.some(v=>v.id===id)?'join':'visit';
+  }
   function targets(s, n) {
     const i=actor(s),p=s.players[i];
     if (s.phase!=='move' || p.spent[n] || ![0,1].includes(n)) return {};
-    const from=p.cops[n], d=distances(s, from);
-    for (const id of Object.keys(d)) if (!isJunction(id) &&
-      (p.cash<FEE || (id!==from && occupants(s,id).length))) delete d[id];
+    const d=distances(s,p.cops[n]);
+    if(p.cash<FEE) for(const id of Object.keys(d)) if(!isJunction(id)) delete d[id];
     return d;
   }
   function setBooks(s, counts) {
@@ -94,7 +103,7 @@ const Game = (() => {
       s.turn=0; s.phase='market'; s.initial=false;
       s.market=s.deck.splice(-s.players.length);
       s.visits=[];s.decisions=0;s.results=[];s.log=[];
-      for (const p of s.players) {p.paid=0;p.pending=0;p.spent=[false,false];}
+      for (const p of s.players) {p.paid=0;p.pending=0;p.spent=[false,false];p.offDuty=[false,false];}
     }
   }
   function open(s, id=null, at=0, cubes=0) {
@@ -111,27 +120,41 @@ const Game = (() => {
     }
     if (++s.turn===s.players.length) {s.turn=0;s.phase='move';s.market=[];}
   }
-  function move(s, n, id) {
-    check(s.phase==='move');
-    const i=actor(s), p=s.players[i], d=targets(s,n);
-    // A cop who cannot afford a business and cannot reach a junction goes off duty.
-    const recall = !Object.keys(d).length && id===junction(i);
-    check(recall || d[id]!==undefined, 'That location is out of reach, occupied or too expensive.');
-    const from=p.cops[n];
-    p.cops[n]=id;p.spent[n]=true;
-    const label=pos=>isJunction(pos)?s.players[+pos.slice(1)].name+'’s junction':s.cards[pos].name;
-    const action=recall?'recalled':isJunction(id)?'waited':s.cards[id].owner===i?'guarded':'visited';
-    s.log.push(p.name+' · Cop '+(n+1)+' · '+label(from)+(from===id?'':' → '+label(id))+
-      ' · '+action+(isJunction(id)?'':' ($'+FEE+')'));
-    if (!isJunction(id)) {
-      p.cash-=FEE; p.paid+=FEE;
-      const card=s.cards[id];
-      if (card.owner!==i) s.visits.push({auditor:i,n,id,owner:card.owner,offer:null});
-    }
+  function finishPatrol(s) {
     if (++s.turn===2*s.players.length) {
       s.phase=s.visits.length ? 'claim' : 'report';
       if (!s.visits.length) settle(s);
     }
+  }
+  function passMove(s, n) {
+    const p=s.players[actor(s)];
+    check(s.phase==='move' && [0,1].includes(n) && !p.spent[n]);
+    p.spent[n]=true;
+    // Older saves can resume partway through a patrol.
+    p.offDuty??=[false,false];
+    p.offDuty[n]=true;
+    s.log.push(p.name+' · Cop '+(n+1)+' · passed (off duty)');
+    finishPatrol(s);
+  }
+  function move(s, n, id) {
+    const i=actor(s), p=s.players[i], d=targets(s,n);
+    check(d[id]!==undefined, 'That location is out of reach or too expensive.');
+    const role=duty(s,i,id);
+    const from=p.cops[n];
+    p.cops[n]=id;p.spent[n]=true;
+    const label=pos=>isJunction(pos)?s.players[+pos.slice(1)].name+'’s junction':s.cards[pos].name;
+    const action={wait:'waited',guard:'guarded',visit:'visited',blocked:'joined a guarded business',join:'joined a visit'}[role];
+    s.log.push(p.name+' · Cop '+(n+1)+' · '+label(from)+(from===id?'':' → '+label(id))+
+      ' · '+action+(isJunction(id)?'':' ($'+FEE+')'));
+    if (!isJunction(id)) {
+      p.cash-=FEE; p.paid+=FEE;
+      if (role==='visit') s.visits.push({auditor:i,n,id,owner:s.cards[id].owner,offer:null});
+      if (role==='guard' && s.visits.some(v=>v.id===id)) {
+        s.visits=s.visits.filter(v=>v.id!==id);
+        s.log.push(s.cards[id].name+' · Guard blocked the audit.');
+      }
+    }
+    finishPatrol(s);
   }
   function offerLimit(s,i) {
     const committed=s.results.filter(r=>r.owner===i && r.outcome==='backed down').reduce((sum,r)=>sum+r.offer,0);
@@ -168,7 +191,7 @@ const Game = (() => {
       p.row.splice(p.row.indexOf(r.id),1);
       p.reserve+=s.cards[r.id].cubes;
       delete s.cards[r.id];
-      s.players[r.auditor].cops[r.n]=junction(r.auditor);
+      for(const {i,n} of occupants(s,r.id)) s.players[i].cops[n]=junction(i);
     }
     const report=s.players.map(p=>{
       const deposits=businesses(p).map(id=>excluded.has(id)?0:income(s.cards[id].cubes));
@@ -185,7 +208,7 @@ const Game = (() => {
     if(s.round===s.rounds) {s.phase='end';return;}
     s.round++;s.lead=(s.lead+1)%s.players.length;s.turn=0;s.phase='books';
   }
-  return {create,actor,businesses,current,cross,places,distances,routes,occupants,targets,open,
+  return {create,actor,businesses,current,cross,places,distances,routes,occupants,targets,open,guarded,duty,passMove,
     setBooks,move,offerLimit,offer,decide,next,advance,isJunction,junction,income,reportBand,
     FEE,REWARD,DAMAGES,ALLOWANCE,REACH};
 })();

@@ -59,11 +59,12 @@ test('a solo player can complete a game with the displayed controls',()=>{
     let steps=0;
     while(!t.read().includes('Final balances')){
       assert.ok(steps++<200,'stuck: '+t.read().slice(0,900));
-      const available=['open-books','open-purchase','seal','place','gap','buy','claim','bot','inspect','next','advance','recall'].find(k=>t.options(k).length);
+      const available=['open-books','open-purchase','seal','place','gap','buy','claim','bot','inspect','next','advance'].find(k=>t.options(k).length);
       if(available)t.click(available);
       else{
         const stop=t.options('target').find(x=>x.startsWith('b'))||t.options('target')[0];
-        t.click('target',stop);t.click('move');
+        if(stop){t.click('target',stop);t.click('move');}
+        else t.click('pass-move');
       }
     }
     assert.match(t.read(),/New game/);
@@ -93,4 +94,17 @@ test('the board previews a route without moving a cop before confirmation',()=>{
     t.click('move');
     assert.match(t.read(),/Player 1 · Cop 2 · Player 1’s junction → .* · visited/);
   }
+});
+test('a pass leaves the second cop available and a visitor can be joined by a guard',()=>{
+  const t=build();t.click('mode','table');t.select('count','4');t.click('start');
+  for(let i=0;i<4;i++){t.click('open-books');t.click('seal');}
+  for(let i=0;i<4;i++)t.click('pass');
+  t.click('cop','1');t.click('pass-move');assert.match(t.read(),/off-duty/);
+  for(let i=0;i<3;i++)t.click('pass-move');
+  assert.deepEqual(t.options('cop'),['0']);
+  const shop=t.options('target').filter(id=>id.startsWith('b')).at(-1);
+  t.click('target',shop);t.click('move');
+  for(let i=0;i<2;i++)t.click('pass-move');
+  t.click('target',shop);assert.match(t.read(),/block the pending audit/);t.click('move');
+  assert.match(t.read(),/guard-mark/);assert.match(t.read(),/Bank report/);
 });

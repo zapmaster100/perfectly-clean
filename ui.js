@@ -1,6 +1,6 @@
 (() => {
   const G=Game, app=document.getElementById('app');
-  const BUILD=4;
+  const BUILD=5;
   const buildLabel='<span class="build-number">Build '+BUILD+'</span>';
   const colors=['#f3bc43','#67c8c0','#eb836f','#99b5ef','#c6a1de'];
   const defaultNames=['Player 1','Player 2','Player 3','Player 4','Player 5'];
@@ -87,7 +87,8 @@
   const position=p=>'left:'+p.x+'px;top:'+p.y+'px;';
   function badge(i,n) {
     const active=s.phase==='move'&&G.actor(s)===i&&cop===n;
-    return '<span class="badge '+(active?'active-cop':'')+'" '+color(i)+' title="'+name(i)+' · Cop '+(n+1)+'">'+(n+1)+'</span>';
+    const off=player(i).offDuty?.[n];
+    return '<span class="badge '+(active?'active-cop':'')+(off?' off-duty':'')+'" '+color(i)+' title="'+name(i)+' · Cop '+(n+1)+(off?' · Off duty':'')+'">'+(n+1)+'</span>';
   }
   function space(id,d,pt,route) {
     const j=G.isJunction(id), card=s.cards[id], loc=G.occupants(s,id);
@@ -98,12 +99,14 @@
       (active?' origin':'')+(step>0?' on-route':'')+(loc.length>3?' busy':'');
     const revealed=s.phase==='result'&&s.results.at(-1)?.id===id&&s.results.at(-1).cubes!==null;
     const members=loc.map(x=>badge(x.i,x.n)).join('');
+    const guard=!j&&G.guarded(s,id);
     const label=placeName(id)+(j?' · Free':' · '+name(pt.owner))+(available?' · '+(d[id]===0?'Stay':d[id]+(d[id]===1?' space':' spaces')):'')+
-      (loc.length?' · '+loc.map(x=>name(x.i)+' Cop '+(x.n+1)).join(', '):'');
+      (guard?' · Guarded':'')+
+      (loc.length?' · '+loc.map(x=>name(x.i)+' Cop '+(x.n+1)+(player(x.i).offDuty?.[x.n]?' (off duty)':'')).join(', '):'');
     const inner=j?'<span class="junction-name">'+(pt.w<66?'Jct.':'Junction')+'</span>':
       '<span class="shopname">'+esc(card.name)+'</span>'+(revealed?cubeRow(s.results.at(-1).cubes):'');
     const details=(available||step>0?'<span class="dist">'+(step>0?step:d[id]===0?(route.length>1?'Start':'Stay'):d[id])+'</span>':'')+
-      '<span class="badges">'+members+'</span>';
+      '<span class="badges">'+members+'</span>'+(guard?'<span class="guard-mark">Guarded</span>':'');
     const attrs='class="'+classes+'" style="'+position(pt)+'--seat:'+colors[pt.owner]+';width:'+pt.w+'px;height:'+pt.h+'px" title="'+label+'" aria-label="'+label+'" data-loc="'+id+'"';
     return available?'<button type="button" '+attrs+' data-act="target" data-val="'+id+'" aria-pressed="'+(target===id)+'">'+inner+details+'</button>':
       '<div '+attrs+'>'+inner+details+'</div>';
@@ -174,7 +177,7 @@
   }
   function turnPanel(){
     const i=G.actor(s), p=player(i);
-    const title='<div class="kicker">'+(s.phase==='market'?'Market':'Patrol · Pass '+(s.turn<s.players.length?1:2)+' of 2')+'</div><h2>'+who(i)+'</h2>';
+    const title='<div class="kicker">'+(s.phase==='market'?'Market':'Patrol · Turn '+(s.turn<s.players.length?1:2)+' of 2')+'</div><h2>'+who(i)+'</h2>';
     if(s.phase==='market') {
       const choices=s.market.map(c=>btn(esc(c.name),'buy','market-card '+(choice===c.id?'picked':''),c.id)).join('');
       const shelf='<div class="market">'+choices+'</div>';
@@ -186,25 +189,34 @@
     const d=G.targets(s,cop);
     const choices=p.cops.map((loc,n)=>btn(badge(i,n)+' Cop '+(n+1),'cop',cop===n?'picked':'',n,p.spent[n])).join('');
     const from=p.cops[cop];
-    if (!Object.keys(d).length) return title+'<p>Not enough cash to pay this cop. No junction is in reach.</p>'+btn('Return home','recall','primary stretch');
     const start='<div class="start-place"><span>At</span> '+placeName(from)+'</div>';
-    let info=start+'<p>Choose a gold stop up to 3 steps away. The number shows how far it is.</p>'+
-      '<div class="costs"><span>Junction</span><strong>Free</strong><span>Business</span><strong>$9</strong></div>';
-    let confirm='Confirm move';
+    const noStops=!Object.keys(d).length;
+    let info=start+'<p>'+(noStops?'No affordable stop in reach.': 'Choose a gold stop up to 3 steps away. Cops can share a space.')+'</p>'+
+      '<div class="costs"><span>Junction</span><strong>Free</strong><span>Business, even if staying</span><strong>$9</strong></div>';
+    let actions=btn('Pass movement','pass-move','stretch');
     if(target) {
       const j=G.isJunction(target), card=s.cards[target], stay=target===from;
       const path=G.routes(s,from)[target];
-      const action=j?'Wait':card.owner===i?'Guard':'Visit';
-      const outcome=j?'No audit or guard duty.':card.owner===i?'This business is protected from audits.':'You’ll speak to '+name(card.owner)+' after all cops have moved.';
+      const role=G.duty(s,i,target);
+      const action={wait:'Wait',guard:'Guard',visit:'Visit',join:'Join',blocked:'Join'}[role];
+      const description={
+        wait:'No audit or guard duty.',
+        guard:s.visits.some(v=>v.id===target)?'Your guard will block the pending audit.':'Your guard protects this business from audits.',
+        visit:()=> 'You’ll speak to '+name(card.owner)+' after all cops have moved, unless they post a guard.',
+        join:()=>name(s.visits.find(v=>v.id===target).auditor)+' leads this visit. You won’t get a second audit.',
+        blocked:'The owner’s guard blocks the audit. You still pay $9 to stop here.'
+      }[role];
+      const outcome=typeof description==='function'?description():description;
       const steps=path.map((id,k)=>'<li><b>'+(k||'•')+'</b><span>'+placeName(id)+'</span>'+
         '<small>'+(k===path.length-1?action:k?'Pass':'Start')+'</small></li>').join('');
-      const leaving=from!==target&&!G.isJunction(from)&&s.cards[from].owner===i;
-      info='<ol class="route-list">'+steps+'</ol><p>'+outcome+(leaving?' Leaving '+placeName(from)+' removes its protection.':'')+'</p>';
-      confirm=(stay?'Stay':action)+' · '+(j?'Free':'$9');
+      info='<ol class="route-list">'+steps+'</ol><p>'+outcome+'</p>';
+      const confirm=(stay?'Stay':action)+' · '+(j?'Free':'$9');
+      actions=btn('Clear','clear-route')+btn(confirm,'move','primary stretch');
     }
     return title+'<div class="modes">'+choices+'</div>'+info+
-      '<div class="actions move-actions">'+(target?btn('Clear','clear-route'):'')+btn(confirm,'move','primary stretch','',!target)+'</div>'+
-      (p.cash<G.FEE?'<p>Only free stops are available.</p>':'');
+      '<div class="actions move-actions">'+actions+'</div>'+
+      (!target?'<small class="pass-note">Free. Cop '+(cop+1)+' stays put, off duty. No guard or audit.</small>':'')+
+      (p.cash<G.FEE&&!noStops?'<p>Only free stops are available.</p>':'');
   }
   function encounter(){
     const v=G.current(s), card=s.cards[v.id], key=esc(card.name);
@@ -309,7 +321,7 @@
       case 'clear-route':target=null;return render();
       case 'target':target=target===val?null:val;return render();
       case 'move':G.move(s,cop,target);break;
-      case 'recall':G.move(s,cop,G.junction(i));break;
+      case 'pass-move':G.passMove(s,cop);break;
       case 'claim':
         selectedOffer=Number(document.getElementById('offer').value);
         G.offer(s,selectedOffer);break;

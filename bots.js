@@ -30,7 +30,10 @@ const Bots = (() => {
   }
   function move(s, random=Math.random) {
     const i=G.actor(s),p=s.players[i], n=p.spent[0]?1:p.spent[1]?0:random()<.5?0:1;
-    const choices=Object.entries(G.targets(s,n)).map(([id,d])=>{
+    const choices=Object.entries(G.targets(s,n)).filter(([id])=>{
+      const role=G.duty(s,i,id);
+      return role!=='blocked' && role!=='join' && !(role==='guard' && G.guarded(s,id));
+    }).map(([id,d])=>{
       let score=random()*1.6;
       if (G.isJunction(id)) score-=2;
       else if (s.cards[id].owner===i) {
@@ -45,7 +48,8 @@ const Bots = (() => {
       }
       return {id,score:score-d*.15};
     }).sort((a,b)=>b.score-a.score);
-    G.move(s,n,choices[0]?.id??G.junction(i));
+    if(!choices.length || (choices[0].id===p.cops[n] && G.isJunction(choices[0].id))) return G.passMove(s,n);
+    G.move(s,n,choices[0].id);
   }
   function claim(s,random=Math.random) {
     const v=G.current(s), c=s.cards[v.id];

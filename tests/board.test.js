@@ -20,14 +20,14 @@ test('every road represents exactly one graph edge, with no new stops at the cen
     for(const p of s.players) assert.equal(map.gaps[s.players.indexOf(p)].length,p.row.length+1);
   }
 });
-test('routes show each step, even when a passed business cannot be selected',()=>{
+test('routes can pass an occupied business or end there',()=>{
   const s=table(4);
   for(const p of s.players) G.setBooks(s,[3,3]);
   for(const p of s.players) G.open(s);
   const start=s.players[0].row[0], stop=s.players[1].row[0];
   const through=s.players[0].row.at(-1);
   s.players[0].cops=[start,through];
-  assert.equal(G.targets(s,0)[through],undefined);
+  assert.equal(G.targets(s,0)[through],2);
   assert.deepEqual(G.routes(s,start)[stop],[start,'j0',through,stop]);
   assert.equal(G.targets(s,0)[stop],3);
   assert.deepEqual(G.routes(s,start)[start],[start]);
