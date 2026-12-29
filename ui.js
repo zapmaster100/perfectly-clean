@@ -96,11 +96,11 @@
       (active?' origin':'')+(step>0?' on-route':'')+(loc.length>3?' busy':'');
     const revealed=s.phase==='result'&&s.results.at(-1)?.id===id&&s.results.at(-1).cubes!==null;
     const members=loc.map(x=>badge(x.i,x.n)).join('');
-    const label=placeName(id)+(j?' · Free':' · '+name(pt.owner))+(available?' · '+(d[id]===0?'Stay':d[id]+' spaces'):'')+
+    const label=placeName(id)+(j?' · Free':' · '+name(pt.owner))+(available?' · '+(d[id]===0?'Stay':d[id]+(d[id]===1?' space':' spaces')):'')+
       (loc.length?' · '+loc.map(x=>name(x.i)+' Cop '+(x.n+1)).join(', '):'');
     const inner=j?'<span class="junction-name">'+(pt.w<66?'Jct.':'Junction')+'</span>':
       '<span class="shopname">'+esc(card.name)+'</span>'+(revealed?cubeRow(s.results.at(-1).cubes):'');
-    const details=(available||step>0?'<span class="dist">'+(step>0?step:d[id]===0?'Stay':d[id])+'</span>':'')+
+    const details=(available||step>0?'<span class="dist">'+(step>0?step:d[id]===0?(route.length>1?'Start':'Stay'):d[id])+'</span>':'')+
       '<span class="badges">'+members+'</span>';
     const attrs='class="'+classes+'" style="'+position(pt)+'--seat:'+colors[pt.owner]+';width:'+pt.w+'px;height:'+pt.h+'px" title="'+label+'" aria-label="'+label+'" data-loc="'+id+'"';
     return available?'<button type="button" '+attrs+' data-act="target" data-val="'+id+'" aria-pressed="'+(target===id)+'">'+inner+details+'</button>':
@@ -114,8 +114,15 @@
     const moving=s.phase==='move', i=G.actor(s), d=moving?G.targets(s,cop):null;
     const path=moving&&target?G.routes(s,player(i).cops[cop])[target]:[];
     const {points,roads,seats,gaps}=layout;
-    const lines=roads.map(({a,b,cross})=>road(points[a],points[b],cross?'shortcut':'ring')).join('');
-    const trail=path.slice(1).map((id,k)=>road(points[path[k]],points[id],'trail')).join('');
+    const draw=(link,kind)=>{
+      const parts=link.bends||[points[link.a],points[link.b]];
+      return parts.slice(1).map((pt,k)=>road(parts[k],pt,kind+(k?' continuation':''))).join('');
+    };
+    const lines=roads.map(link=>draw(link,link.cross?'shortcut':'ring')).join('');
+    const trail=path.slice(1).map((id,k)=>{
+      const link=roads.find(r=>r.a===id&&r.b===path[k]||r.b===id&&r.a===path[k]);
+      return draw(link,'trail');
+    }).join('');
     const ownerLabels=seats.map((pt,k)=>'<div class="seat '+((moving||s.phase==='market')&&k===i?'active':'')+
       '" style="'+position(pt)+'width:'+pt.w+'px;--seat:'+colors[k]+'">'+who(k)+'</div>').join('');
     const spots=s.players.map(p=>p.row.map(id=>space(id,d,points[id],path)).join('')).join('');
@@ -155,7 +162,7 @@
       btn(enlarged?'Fit table':'Enlarge','zoom','zoom')+'</div>'+
       mobile+'<div class="board-view"><div class="tabletop" aria-label="Main Street, around the table">'+
       boardContent(layout)+'</div></div>'+
-      (moving?'<div class="map-note">Each road segment is one step. Only the last stop counts.</div>':'')+'</section>';
+      (moving?'<div class="map-note">Each road links two stops in one step. Only the last stop counts.</div>':'')+'</section>';
   }
   function bank(){
     const data=report();

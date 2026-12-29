@@ -90,9 +90,12 @@ header{min-height:64px;margin-bottom:14px}
 .road.shortcut:before{background:repeating-linear-gradient(90deg,#7796a0 0 7px,transparent 7px 13px)}
 .road.trail{height:7px;margin-top:-3.5px;background:var(--gold);box-shadow:0 0 0 2px #0d2523,0 0 10px #f4c05c70;z-index:2;border:0}
 .road.trail:before{display:none}
+.road.continuation:after{content:'';position:absolute;left:0;top:50%;height:100%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:inherit}
+.road.trail.continuation:after{background:var(--gold)}
+.road.shortcut.continuation:after{background:#172d2e;width:11px}
 .seat,.space,.gap{position:absolute;transform:translate(-50%,-50%)}
 .seat{color:var(--seat);z-index:3;text-align:center;font-size:16px;font-weight:bold;line-height:1.2}
-.seat .who{white-space:nowrap;display:inline-flex;vertical-align:middle;overflow:hidden;max-width:100%;padding:4px 6px;text-overflow:ellipsis}
+.seat .who{background:#17352f;border-radius:5px;white-space:nowrap;display:inline-flex;vertical-align:middle;overflow:hidden;max-width:100%;padding:4px 6px;text-overflow:ellipsis}
 .seat .who>span{overflow:hidden;text-overflow:ellipsis}
 .seat.active .who{background:#0b211d;box-shadow:0 0 0 1px var(--seat);border-radius:5px}
 .seat .dot{box-shadow:none;width:9px;height:9px}
@@ -114,6 +117,10 @@ header{min-height:64px;margin-bottom:14px}
 .space.reachable{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 2px 6px #0005;background:#274137}
 .space.selected,.space.on-route{background:#57421f;box-shadow:0 0 0 2px var(--gold);border-color:var(--gold);color:#fff5d9}
 .space.selected{background:#805922;box-shadow:0 0 0 3px var(--gold),0 0 14px #f4c05c66}
+.preview .space.reachable:not(.origin,.on-route,.selected){border-color:#758576;box-shadow:none;background:#19362f}
+.preview .space.reachable:not(.origin,.on-route,.selected) .dist{background:#424e42;color:#d1d4bb}
+.preview .space.on-route{background:#503f22}
+.preview .space.selected{background:#805922}
 .space.origin{outline:2px dashed #fff4d6;outline-offset:3px}
 .space .cubes{gap:3px}
 .space .cubes i{width:12px;height:12px}
@@ -221,6 +228,7 @@ dialog table td:last-child,dialog table th:last-child{text-align:left;padding-le
 .compact .gap{width:28px;height:28px}
 .compact .road{height:11px;margin-top:-5.5px}
 .compact .shortcut{height:8px;margin-top:-4px}
+.compact .road.shortcut.continuation:after{width:8px}
 .compact .trail{height:5px;margin-top:-2.5px}
 .compact .space .cubes i,.narrow .cubes i{width:9px;height:9px}
 .latest div+div{margin-top:7px}

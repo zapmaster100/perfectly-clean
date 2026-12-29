@@ -63,3 +63,25 @@ test('the first player’s rightmost card leads to the player seated on their ri
     assert.ok(roads.some(r=>r.a===a.at(-1)&&r.b===b[0]&&!r.cross));
   }
 });
+test('cross streets leave the junction without running under a neighbouring card',()=>{
+  for(const n of [4,5]){
+    const s=table(n);
+    for(const p of s.players) G.setBooks(s,[2,2]);
+    for(let i=0;i<n;i++) G.open(s,s.market[0].id,i%4,1);
+    for(const width of [320,390,550,840,950,1200]){
+      const {roads,points}=Board.layout(s,width);
+      for(const link of roads.filter(r=>r.cross)) {
+        for(let j=1;j<link.bends.length;j++){
+          const a=link.bends[j-1],b=link.bends[j];
+          for(let t=0;t<=1;t+=.04){
+            const x=a.x+(b.x-a.x)*t, y=a.y+(b.y-a.y)*t;
+            for(const [id,p] of Object.entries(points)){
+              if(id===link.a||id===link.b)continue;
+              assert.ok(Math.abs(p.x-x)>p.w/2||Math.abs(p.y-y)>p.h/2,JSON.stringify({width,link,id,p,x,y}));
+            }
+          }
+        }
+      }
+    }
+  }
+});

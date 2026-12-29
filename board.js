@@ -38,10 +38,38 @@ const Board = (() => {
     line(0,width/2,height-inset,step,0,cardWidth);
     line(1,width-pad-wide/2,height/2,0,-pitch,wide);
     line(left,pad+wide/2,height/2,0,pitch,wide);
+    // Leave the inward face of each junction before turning toward the
+    // opposite seat. A straight line can otherwise disappear under a shop.
+    function port(id,other) {
+      const a=points[id];
+      const side=a.owner===1||a.owner===left;
+      const tangent=side?'y':'x';
+      const outward=side?'x':'y';
+      const normal=side?(a.owner===1?-1:1):(a.owner===0?-1:1);
+      const reach=side?a.w/2:a.h/2;
+      const offset=five?Math.min(17,(side?a.h:a.w)*.22):0;
+      const ends=G.cross(s,a.owner).map(G.junction).sort((u,v)=>points[u][tangent]-points[v][tangent]);
+      const edge={x:a.x,y:a.y};
+      edge[tangent]+=ends[0]===other?-offset:offset;
+      const exit={...edge};
+      exit[outward]+=normal*(reach+(small?5:8));
+      const turn={...exit};
+      const limit=pad+wide+(small?12:20);
+      if(!side) {
+        const lane=ends[0]===other?0:8;
+        turn.x=Math.min(width-limit-(8-lane),Math.max(limit+lane,turn.x));
+      }
+      turn[outward]+=normal*(small?8:13);
+      return turn[tangent]===exit[tangent]?[edge,turn]:[edge,exit,turn];
+    }
     const ring=rows.flat(), roads=[];
     ring.forEach((a,i)=>roads.push({a,b:ring[(i+1)%ring.length],cross:false}));
     rows.forEach((row,i)=>G.cross(s,i).forEach(j=>{
-      if(j>i) roads.push({a:G.junction(i),b:G.junction(j),cross:true});
+      if(j>i) {
+        const a=G.junction(i), b=G.junction(j);
+        const bends=[...port(a,b),...port(b,a).reverse()];
+        roads.push({a,b,cross:true,bends});
+      }
     }));
     const gaps=rows.map((row,i)=>{
       const n=row.length;
