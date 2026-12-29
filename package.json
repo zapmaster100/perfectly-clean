@@ -1,0 +1,6 @@
+{
+  "name": "perfectly-clean",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": { "test": "node --test", "build": "node build.js" }
+}
