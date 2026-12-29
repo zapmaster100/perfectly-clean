@@ -1,5 +1,7 @@
 (() => {
   const G=Game, app=document.getElementById('app');
+  const BUILD=4;
+  const buildLabel='<span class="build-number">Build '+BUILD+'</span>';
   const colors=['#f3bc43','#67c8c0','#eb836f','#99b5ef','#c6a1de'];
   const defaultNames=['Player 1','Player 2','Player 3','Player 4','Player 5'];
   const key='perfectly-clean.v1';
@@ -54,10 +56,10 @@
       (error?'<p class="error" role="alert">'+esc(error)+'</p>':'')+
       '<div class="actions">'+btn('Start game','start','primary stretch')+btn('How to play','help')+'</div>'+
       (saved?btn('Resume week '+saved.s.round+' of '+saved.s.rounds,'resume','resume'):'')+
-      '</section></div>';
+      buildLabel+'</section></div>';
   }
   function header(){
-    return '<header><div class="brand">PERFECTLY CLEAN</div><span class="week">Week '+s.round+' / '+s.rounds+'</span><div class="grow"></div>'+
+    return '<header><div class="brand-group"><div class="brand">PERFECTLY CLEAN</div>'+buildLabel+'</div><span class="week">Week '+s.round+' / '+s.rounds+'</span><div class="grow"></div>'+
       btn('Rules','help')+btn('End game','reset','quiet')+'</header>';
   }
   function ledger(i){

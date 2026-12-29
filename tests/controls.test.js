@@ -26,6 +26,15 @@ const build=()=> {
   function field(name,value){handlers.input({target:{dataset:{name},value}})}
   return {read,options,click,select,field,fields};
 };
+test('the lobby, game header and cache versions identify the same build',()=>{
+  const t=build();
+  const version=t.read().match(/class="build-number">Build (\d+)</)[1];
+  const assets=[...fs.readFileSync('index.html','utf8').matchAll(/(?:href|src)="([^"]+\.(?:css|js)[^"]*)"/g)];
+  assert.ok(assets.length>0);
+  for(const [,url] of assets) assert.ok(url.endsWith('?v='+version),url);
+  t.click('start');
+  assert.ok(t.read().includes('class="build-number">Build '+version+'<'));
+});
 test('pass-and-play keeps the books behind the handoff and reveals only the audit',()=>{
   const t=build();
   t.click('mode','table');t.select('count','4');t.field(0,'<A&B>');t.click('start');

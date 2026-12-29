@@ -43,6 +43,9 @@ input,select{width:100%;margin:5px 0 0;color:var(--paper);font-weight:normal}
 .who{display:inline-flex;gap:8px;align-items:center;max-width:100%;overflow-wrap:anywhere}
 header{display:flex;align-items:center;gap:12px;min-height:80px;margin-bottom:23px;border-bottom:1px solid var(--edge)}
 .brand{color:var(--gold);font-size:30px;white-space:nowrap}
+.brand-group{display:flex;align-items:baseline;gap:12px}
+.build-number{color:var(--muted);font:12px/1.4 var(--mono);white-space:nowrap}
+.setup .build-number{display:block;text-align:center;margin-top:14px}
 .grow{flex:1}
 .week{color:var(--muted);padding-left:12px;border-left:1px solid var(--edge)}
 .game{display:grid;grid-template-columns:minmax(0,1fr) minmax(325px,360px);grid-template-areas:'street side';gap:24px;align-items:start}
@@ -169,6 +172,8 @@ dialog table td:last-child,dialog table th:last-child{text-align:left;padding-le
  .lobby{grid-template-columns: .9fr 1fr}
 }
 @media(max-width:800px){
+ .brand-group{flex-direction:column;gap:2px}
+ .brand-group .build-number{font-size:11px}
  .game{display:flex;flex-direction:column;gap:18px}
  .side{display:contents}
  .controls,.street,.bank,.journal{width:100%}

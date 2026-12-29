@@ -7,6 +7,7 @@ A local, turn-based board game of hidden books and crooked cops. Play with four 
 - Open `index.html` in a browser with the repository intact.
 - To create a single portable HTML file, run `npm run build` with Node.js 20+ and open `dist/Perfectly-Clean.html`. The build embeds the art, fonts, game logic and styles. No dependencies need to be installed.
 - Run `npm test` to check game rules, bot simulations and UI events. The control tests use a minimal document stub, not a browser renderer.
+- Before publishing, increment `BUILD` in `ui.js` and match the `?v=` values in `index.html`. The lobby and game header show this release number. The tests check that the asset versions match.
 
 The game saves locally when storage is available. The privacy screens are for a friendly tabletop group, not a security boundary: everyone on the device shares the same save. Don't inspect the browser storage. On mobile, use a browser that runs local HTML and JavaScript instead of a file previewer.
 
