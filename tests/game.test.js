@@ -69,14 +69,17 @@ test('clean audit: $9 service plus $9 compensation, legitimate business keeps $3
   assert.equal(s.results[0].auditorNet,-18);assert.equal(s.results[0].transfer,9);
   assert.equal(s.players[2].last.gross,6);
 });
-test('slightly dirty takes a warning; dirtier closes; the bank pays the same $12',()=>{
-  for(const n of [0,1,2]){
-    const s=visit(n,3);
-    assert.equal(s.players[0].cash,27);assert.equal(s.players[2].cash,21);
-    assert.equal(s.players[2].row.length,n===2?3:2);
-    assert.equal(s.results[0].outcome,n===2?'warning':'closed');
-    assert.equal(s.players[2].reserve,n===2?1:3);
+test('the audit schedule pays the bank fine once and only closes a zero-cube shop',()=>{
+  for(const [cubes,reward,fine,ownerNet] of [[0,18,0,0],[1,12,9,0],[2,6,3,3],[3,-9,0,12]]){
+    const s=visit(cubes,3);
+    const r=s.results[0],owner=s.players[2],auditor=s.players[0];
+    assert.equal(r.outcome,['closed','fine','fine','clean'][cubes]);
+    assert.equal(r.fine,fine);assert.equal(r.auditorNet,reward-9);
+    assert.equal(auditor.cash,18+6+reward-9);assert.equal(owner.cash,18+3+ownerNet);
+    assert.equal(owner.row.length,cubes===0?2:3);assert.equal(owner.reserve,3-cubes);
+    assert.equal(owner.last.profit,3+ownerNet);
     assert.equal(s.reports[0][2].biggest,3);
+    assert.equal(s.cards[r.id]?.cubes,cubes||undefined);
   }
 });
 test('backing down transfers the agreed offer once and never reveals books',()=>{
@@ -93,12 +96,13 @@ test('two audits on a single player lock the books until both resolve',()=>{
   G.offer(s,0);G.decide(s,true);G.next(s);assert.equal(s.phase,'report');
   assert.deepEqual(s.results.map(x=>x.cubes),[3,1]);
   G.advance(s);assert.equal(G.actor(s),1);
-  G.setBooks(s,[2,3]);G.setBooks(s,[3]);assert.equal(s.players[2].reserve,3);
+  G.setBooks(s,[2,3]);G.setBooks(s,[3,1]);assert.equal(s.players[2].reserve,2);
 });
 test('a public report distinguishes concentration, not individual shops',()=>{
   for(const [list,max] of [[[2,2,2],6],[[3,2,1],9],[[3,3,0],12]]){
     const s=start();initial(s,list.slice(0,2));G.open(s,s.market[0].id,0,list[2]);passAll(s);idle(s);
-    assert.equal(s.players[0].last.gross,18);assert.deepEqual(s.reports[0][0],{band:'$12–23',biggest:max});
+    assert.equal(s.players[0].last.gross,18);assert.equal(s.players[0].last.profit,6);
+    assert.deepEqual(s.reports[0][0],{band:'$0–11',biggest:max});
   }
 });
 test('full four- and five-seat games preserve cash and cube accounting, including after reloads',()=>{
@@ -110,7 +114,7 @@ test('full four- and five-seat games preserve cash and cube accounting, includin
       assert.ok(k++<800);
       if(s.phase==='report') {
         const change=s.players.reduce((sum,p)=>sum+p.last.profit,0);
-        const bank=s.players.reduce((sum,p)=>sum+p.last.gross-p.paid,0)+s.results.reduce((sum,r)=>sum+(['warning','closed'].includes(r.outcome)?12:0),0);
+        const bank=s.players.reduce((sum,p)=>sum+p.last.gross-p.paid-p.opening,0)+s.results.reduce((sum,r)=>sum+({closed:18,fine:r.cubes===1?12:6}[r.outcome]??0)-r.fine,0);
         assert.equal(change,bank);
         s.players.forEach((p,i)=>{assert.equal(p.cash,balances[i]+p.last.profit);balances[i]=p.cash;});
         s=JSON.parse(JSON.stringify(s));
@@ -166,8 +170,9 @@ test('a shared visit has one auditor and closure returns every cop home',()=>{
   G.move(s,0,id);G.move(s,0,id);G.passMove(s,0);G.passMove(s,0);G.move(s,1,id);
   assert.equal(s.visits.length,1);assert.equal(s.visits[0].auditor,0);
   assert.equal(G.occupants(s,id).length,3);assert.equal(s.players[0].paid,18);
-  idle(s);G.offer(s,0);G.decide(s,true);G.next(s);
-  assert.equal(s.results.length,1);assert.ok(!s.cards[id]);
+  idle(s);G.offer(s,0);G.decide(s,true);
+  assert.equal(s.phase,'result');assert.ok(!s.cards[id]);assert.equal(G.occupants(s,id).length,0);
+  G.next(s);assert.equal(s.results.length,1);assert.ok(!s.cards[id]);
   assert.deepEqual(s.players[0].cops,['j0','j0']);assert.equal(s.players[1].cops[0],'j1');
 });
 test('a later guard cancels a pending visit and the shop earns normally',()=>{
@@ -175,4 +180,44 @@ test('a later guard cancels a pending visit and the shop earns normally',()=>{
   G.move(s,0,id);G.passMove(s,0);G.move(s,0,id);
   assert.equal(s.visits.length,0);idle(s);assert.equal(s.phase,'report');
   assert.equal(s.players[2].last.gross,15);
+});
+test('a purchase uses $12 immediately, before patrol, but not twice at settlement',()=>{
+  const s=start();initial(s);const p=s.players[0],id=s.market[0].id;
+  G.open(s,id,1,0);assert.equal(p.cash,6);assert.equal(p.opening,12);
+  passAll(s);assert.equal(G.targets(s,0)[id],undefined);
+  assert.throws(()=>G.move(s,0,id));idle(s);
+  assert.equal(p.last.gross,18);assert.equal(p.last.profit,6);assert.equal(p.cash,24);
+  G.advance(s);for(const counts of [[3,3],[3,3],[3,3],[3,0,3]])G.setBooks(s,counts);
+  assert.equal(p.opening,0);passAll(s);idle(s);assert.equal(p.cash,42);
+});
+test('a player short of cash cannot buy, and bots pass on unaffordable or final-week purchases',()=>{
+  const s=start();initial(s);const p=s.players[0];
+  p.cash=11;const before=JSON.stringify(s);
+  assert.throws(()=>G.open(s,s.market[0].id,0,0),/\$12/);assert.equal(JSON.stringify(s),before);
+  B.act(s);assert.equal(p.cash,11);assert.equal(p.row.length,3);
+  const last=start(4,1);initial(last);while(last.phase==='market')B.act(last);
+  for(const op of last.players) {assert.equal(op.cash,18);assert.equal(op.row.length,3);}
+});
+test('caught on opening day: no refund or deposit, even after reloading the result',()=>{
+  let s=start();initial(s);const id=s.market[0].id;
+  G.open(s,id,0,0);passAll(s);G.passMove(s,0);G.passMove(s,0);G.move(s,0,id);idle(s);
+  G.offer(s,0);G.decide(s,true);assert.equal(s.cards[id],undefined);
+  s=JSON.parse(JSON.stringify(s));G.next(s);
+  assert.equal(s.players[0].last.profit,-6);assert.equal(s.players[0].cash,12);
+  assert.equal(s.players[2].last.profit,15);assert.equal(s.players[2].cash,33);
+});
+test('a new business can be bought with exactly $12 and fees or offers cannot spend that cash again',()=>{
+  const s=start();initial(s);const p=s.players[0],id=s.market[0].id;
+  p.cash=12;G.open(s,id,0);passAll(s);G.passMove(s,0);G.passMove(s,0);G.move(s,0,id);idle(s);
+  assert.equal(G.offerLimit(s,0),0);assert.throws(()=>G.offer(s,1));
+  G.offer(s,0);G.decide(s,false);G.next(s);assert.equal(p.cash,18);
+});
+test('a saved Build 5 outcome keeps its original payout and closure',()=>{
+  const s=start();for(let i=0;i<4;i++)G.setBooks(s,i===2?[1,3]:[3,3]);passAll(s);
+  const owner=s.players[2],id=owner.row[0];G.move(s,0,id);idle(s);G.offer(s,0);
+  for(const p of s.players)delete p.opening;
+  s.players[0].pending=12;
+  s.results.push({...G.current(s),outcome:'closed',cubes:1,auditorNet:3,transfer:0,name:s.cards[id].name});
+  s.phase='result';G.next(s);
+  assert.equal(owner.reserve,3);assert.equal(owner.last.profit,3);assert.equal(s.players[0].last.profit,9);
 });

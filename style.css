@@ -170,7 +170,17 @@ blockquote{margin:12px 0;border-left:3px solid var(--gold);padding:4px 12px;font
 .reveal .cubes i{width:30px;height:30px}
 dialog{width:min(560px,94vw);max-height:88vh;overflow:auto;color:var(--paper);padding:25px}
 dialog::backdrop{background:#000b}
-dialog table td:last-child,dialog table th:last-child{text-align:left;padding-left:18px}
+dialog table td:nth-child(3),dialog table th:nth-child(3){text-align:left;padding:9px 10px}
+dialog table td:last-child,.audit-table td:last-child{font-family:var(--mono);white-space:nowrap;color:var(--gold)}
+.audit-table td{font-size:13px}
+.audit-table td+td{font-family:var(--mono);white-space:nowrap}
+.audit-table th{letter-spacing:0;font-size:10px}
+.reveal h3{text-align:center}
+@media(max-width:480px){
+ dialog{padding:16px}
+ dialog table{font-size:13px}
+ dialog table td:nth-child(3),dialog table th:nth-child(3){padding:8px}
+}
 @media(max-width:1010px){
  main{padding:0 18px 25px}
  .game{grid-template-columns:minmax(0,1fr) 310px;gap:14px}

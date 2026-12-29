@@ -108,3 +108,44 @@ test('a pass leaves the second cop available and a visitor can be joined by a gu
   t.click('target',shop);assert.match(t.read(),/block the pending audit/);t.click('move');
   assert.match(t.read(),/guard-mark/);assert.match(t.read(),/Bank report/);
 });
+test('purchase confirmation shows the price and remaining cash, and cancellation is free',()=>{
+  const t=build();t.click('mode','table');t.select('count','4');t.click('start');
+  for(let i=0;i<4;i++){t.click('open-books');t.click('seal');}
+  assert.match(t.read(),/Open one business for \$12/);
+  for(let k=0;k<2;k++){
+    t.click('buy');t.click('gap');t.click('place');t.click('open-purchase');
+    assert.match(t.read(),/Clean cash after opening<\/span><strong>\$6/);
+    assert.match(t.read(),/enough to put a cop on duty/);
+    assert.match(t.read(),/Open · \$12/);
+    if(k===0)t.click('cancel');else t.click('place');
+  }
+  for(let i=0;i<3;i++)t.click('pass');
+  assert.doesNotMatch(t.read(),/Clean cash after opening/);
+  assert.ok(t.options('target').every(id=>id.startsWith('j')));
+  assert.match(t.read(),/Only free stops are available/);
+});
+test('an audit previews all payouts, then reveals the correct fine or immediate closure',()=>{
+  for(let n=0;n<3;n++){
+    const t=build();t.click('mode','table');t.select('count','4');t.click('start');
+    for(let i=0;i<4;i++){
+      t.click('open-books');if(i===2)for(let j=n;j<3;j++)t.click('minus','0');
+      t.click('seal');
+    }
+    for(let i=0;i<4;i++)t.click('pass');
+    const shop=t.options('target').filter(id=>id.startsWith('b'))[4];
+    t.click('target',shop);t.click('move');
+    for(let i=0;i<7;i++)t.click('pass-move');
+    t.click('claim');assert.doesNotMatch(t.read(),/class="cubes"/);
+    assert.match(t.read(),/<td>2<\/td><td>\$3<\/td><td>\+\$6<\/td><td>−\$3<\/td>/);
+    t.click('inspect');assert.match(t.read(),new RegExp('aria-label="'+n+' white cubes"'));
+    const location=new RegExp('data-loc="'+shop+'"');
+    if(n===0){
+      assert.match(t.read(),/Business closed/);assert.doesNotMatch(t.read(),location);
+    }else{
+      assert.match(t.read(),/Business stays open/);assert.match(t.read(),location);
+      assert.ok(t.read().includes('Fine paid to bank</span><strong>−$'+(n===1?9:3)));
+    }
+    assert.ok(t.read().includes('Auditor, after fee</span><strong>'+['+$9','+$3','−$3'][n]));
+    t.click('next');assert.match(t.read(),/Bank report/);assert.doesNotMatch(t.read(),/class="cubes"/);
+  }
+});

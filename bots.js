@@ -23,7 +23,8 @@ const Bots = (() => {
   }
   function buy(s, random=Math.random) {
     const p=s.players[G.actor(s)];
-    if (!s.market.length) return G.open(s);
+    // Even a full $12 deposit only breaks even in the final week.
+    if (!s.market.length || p.cash<G.OPEN_COST || s.round===s.rounds) return G.open(s);
     const card=s.market[Math.floor(random()*s.market.length)];
     const at=random()<.5?0:p.row.length;
     G.open(s,card.id,at,Math.min(p.reserve,3));
@@ -44,7 +45,7 @@ const Bots = (() => {
         const j=s.cards[id].owner, op=s.players[j];
         score+=G.businesses(op).length>2? 1.2 : -.7;
         if (s.reports.at(-1)?.[j].biggest===12) score+=.45;
-        if(s.log.includes(op.name+' opened '+s.cards[id].name+'.')) score+=.6;
+        if(s.cards[id].opened===s.round) score+=.6;
       }
       return {id,score:score-d*.15};
     }).sort((a,b)=>b.score-a.score);
@@ -60,7 +61,7 @@ const Bots = (() => {
     const v=G.current(s),op=s.players[v.owner],known=s.reports.at(-1)?.[v.owner];
     let likelihood=G.businesses(op).length>=3 ? .73 : .38;
     if (known?.biggest===12) likelihood+=.06;
-    if (s.log.includes(op.name+' opened '+s.cards[v.id].name+'.')) likelihood+=.12;
+    if (s.cards[v.id].opened===s.round) likelihood+=.12;
     likelihood-=v.offer/19;
     G.decide(s,random()<likelihood);
   }

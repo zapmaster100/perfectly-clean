@@ -1,6 +1,6 @@
 (() => {
   const G=Game, app=document.getElementById('app');
-  const BUILD=5;
+  const BUILD=6;
   const buildLabel='<span class="build-number">Build '+BUILD+'</span>';
   const colors=['#f3bc43','#67c8c0','#eb836f','#99b5ef','#c6a1de'];
   const defaultNames=['Player 1','Player 2','Player 3','Player 4','Player 5'];
@@ -72,7 +72,7 @@
     const left=6-draft.reduce((a,b)=>a+b,0);
     let body='<div class="private"><div class="kicker">Private books</div><h2>'+who(i)+'</h2>';
     if(!opened) return body+'<p>'+(mode==='solo'?'Set your books for week '+s.round+'.':'Pass the device to '+name(i)+'. Everyone else, look away.')+'</p>'+btn('Open my books','open-books','primary stretch')+'</div>';
-    body+=ledger(i)+'<div class="statline"><span>White cubes in reserve</span><strong>'+left+' / 6</strong></div><p>Use up to three cubes per business. Hold some back to cover a new purchase.</p>';
+    body+=ledger(i)+'<div class="statline"><span>White cubes in reserve</span><strong>'+left+' / 6</strong></div><p>Use up to three cubes per business. Reserve cubes for a new business, or open it with none.</p>';
     body+='<div class="booklist">'+ids.map((id,k)=>{
       const cubes=draft[k],guard=p.cops.includes(id);
       return '<div class="bookrow"><div><strong>'+esc(s.cards[id].name)+'</strong><small>'+money(G.income(cubes))+' income'+(guard?' · Your cop here':'')+'</small></div>'+
@@ -179,12 +179,16 @@
     const i=G.actor(s), p=player(i);
     const title='<div class="kicker">'+(s.phase==='market'?'Market':'Patrol · Turn '+(s.turn<s.players.length?1:2)+' of 2')+'</div><h2>'+who(i)+'</h2>';
     if(s.phase==='market') {
-      const choices=s.market.map(c=>btn(esc(c.name),'buy','market-card '+(choice===c.id?'picked':''),c.id)).join('');
+      const affordable=p.cash>=G.OPEN_COST;
+      const choices=s.market.map(c=>btn(esc(c.name),'buy','market-card '+(choice===c.id?'picked':''),c.id,!affordable)).join('');
       const shelf='<div class="market">'+choices+'</div>';
-      if(!choice) return title+'<p>Open one business for free, or pass.</p>'+shelf+btn('Pass','pass','stretch');
+      const price=money(G.OPEN_COST);
+      const prompt=!affordable?'Not enough clean cash to open a business ('+price+').':
+        s.round===s.rounds?'Final week: opening costs '+price+'. Even a $12 deposit only breaks even.':'Open one business for '+price+' or pass.';
+      if(!choice) return title+'<p>'+prompt+'</p>'+shelf+btn('Pass','pass','stretch');
       const label=slot===null?'Select a + in your row':slot===0?'Start of your row':slot===p.row.length?'End of your row':'Before '+(G.isJunction(p.row[slot])?'the junction':esc(s.cards[p.row[slot]].name));
       return title+'<p>Place your new business using a + in your row.</p>'+shelf+'<div class="placement">'+label+'</div>'+
-      '<div class="actions">'+btn('Cancel','cancel')+btn('Place business','place','primary stretch','',slot===null)+'</div>';
+      '<div class="actions">'+btn('Cancel','cancel')+btn('Place · '+price,'place','primary stretch','',slot===null)+'</div>';
     }
     const d=G.targets(s,cop);
     const choices=p.cops.map((loc,n)=>btn(badge(i,n)+' Cop '+(n+1),'cop',cop===n?'picked':'',n,p.spent[n])).join('');
@@ -218,8 +222,15 @@
       (!target?'<small class="pass-note">Free. Cop '+(cop+1)+' stays put, off duty. No guard or audit.</small>':'')+
       (p.cash<G.FEE&&!noStops?'<p>Only free stops are available.</p>':'');
   }
+  function auditTable(){
+    const rows=G.AUDIT.map(({outcome,payout,fine},n)=>{
+      const owner=outcome==='closed'?'Closes · $0':money(G.income(n)-fine+(outcome==='clean'?G.DAMAGES:0));
+      return '<tr><td>'+n+'</td><td>'+owner+'</td><td>'+signed(payout)+'</td><td>'+signed(payout-G.FEE)+'</td></tr>';
+    }).join('');
+    return '<table class="audit-table"><thead><tr><th>White</th><th>Owner gets</th><th>Payout</th><th>After fee</th></tr></thead><tbody>'+rows+'</tbody></table>';
+  }
   function encounter(){
-    const v=G.current(s), card=s.cards[v.id], key=esc(card.name);
+    const v=G.current(s), key=esc(s.cards[v.id]?.name??s.results.at(-1).name);
     const a=v.auditor,b=v.owner;
     const title='<div class="kicker">Visit '+(s.decisions+1)+' of '+s.visits.length+'</div><h2>'+key+'</h2>'+
       '<div class="statline"><span>Owner</span>'+who(b)+'</div><div class="statline"><span>Auditor</span>'+who(a)+'</div>';
@@ -233,17 +244,20 @@
       return title+'<blockquote>“My books are perfectly clean.”</blockquote>'+
         '<p>'+(v.offer?'The owner offers '+money(v.offer)+' to walk away.':'No cash offer.')+'</p>'+
         (bot(a)?btn('Hear the auditor’s decision','bot','primary stretch'):
-          '<p>Talk it over, then decide. The $9 fee is already paid.</p>'+
-          '<div class="statline"><span>If you find anything dirty</span><strong>+$12</strong></div>'+
-          '<div class="statline"><span>If the books are clean</span><strong>−$9</strong></div>'+
+          '<p>Your $9 fee is already paid. Compare the offer with what you’d get from an audit.</p>'+auditTable()+
           '<div class="actions">'+btn(v.offer?'Take '+money(v.offer):'Walk away','walk')+btn('Lift screen','inspect','primary stretch')+'</div>'+
           (!bot(b)?btn('Revise offer','revise','quiet stretch'):''));
     }
     const r=s.results.at(-1), open=r.cubes!==null;
-    const status={clean:'Perfect books',warning:'Income forfeited',closed:'Business closes','backed down':'Books stay closed'}[r.outcome];
+    const status={clean:'Perfect books',fine:'Fined · Business stays open',warning:'Income forfeited',closed:'Business closed','backed down':'Books stay closed'}[r.outcome];
+    const line=(label,value)=>'<div class="statline"><span>'+label+'</span><strong>'+value+'</strong></div>';
+    const income=!open||r.outcome==='closed'||r.outcome==='warning'?0:G.income(r.cubes);
+    const owner=open?line('Business income',money(income))+
+      (r.fine?line('Fine paid to bank',signed(-r.fine)):r.transfer?line('Compensation from auditor',signed(r.transfer)):'')+
+      line('Owner keeps',money(income+r.transfer-(r.fine??0))):line('Offer paid by owner',money(r.offer));
+    const auditor=open?line(r.outcome==='clean'?'Compensation paid':'Reward from bank',signed(r.auditorNet+G.FEE)):'';
     return title+'<div class="reveal">'+(open?cubeRow(r.cubes):'<span class="shutter"></span>')+'<h3>'+status+'</h3></div>'+
-      '<div class="statline"><span>Auditor, after fee</span><strong>'+signed(r.auditorNet)+'</strong></div>'+
-      '<div class="statline"><span>Owner’s cash transfer</span><strong>'+signed(r.transfer)+'</strong></div>'+
+      owner+auditor+line('Auditor, after fee',signed(r.auditorNet))+
       btn(s.decisions+1===s.visits.length?'Settle week':'Next visit','next','primary stretch');
   }
   function journal(){
@@ -257,7 +271,7 @@
     '<div class="actions">'+btn('New game','new','primary stretch')+'</div></div>';
   }
   function publicGame(){
-    const panel=s.phase==='report'?'<div class="kicker">End of week '+s.round+'</div><h2>Settled</h2><p>All business income, cop fees and transfers are included in the bank report. Exact cash balances remain private.</p>'+btn(s.round===s.rounds?'Reveal final balances':'Set next week’s books','advance','primary stretch'):
+    const panel=s.phase==='report'?'<div class="kicker">End of week '+s.round+'</div><h2>Settled</h2><p>Net profit includes opening costs, cop fees, fines and transfers. Exact cash balances remain private.</p>'+btn(s.round===s.rounds?'Reveal final balances':'Set next week’s books','advance','primary stretch'):
       ['market','move'].includes(s.phase)?turnPanel():encounter();
     const updates=recent.length?recent:s.log.slice(-1);
     const activity=updates.length && ['market','move'].includes(s.phase)?'<div class="latest">'+
@@ -309,7 +323,7 @@
         if(window.innerWidth<=960)app.querySelector?.('.street')?.scrollIntoView({block:'start'});
         return;
       case 'gap':slot=+val;return render();
-      case 'cancel':choice=slot=null;return render();
+      case 'cancel':choice=slot=null;funding=opened=false;draft=[];return render();
       case 'open-purchase':opened=true;draft=[Math.min(3,player(i).reserve)];return render();
       case 'place':
         if(!opened) {
@@ -339,10 +353,12 @@
     if(!opened) return '<div class="private"><div class="kicker">Private purchase</div><h2>'+who(G.actor(s))+'</h2><p>Set your new books in private.</p>'+btn('Open purchase','open-purchase','primary stretch')+'</div>';
     const k=draft[0];
     return '<div class="private"><div class="kicker">Private purchase</div><h2>'+who(G.actor(s))+'</h2><p>Only the owner should look. Set the books for your new business from your reserve.</p>'+
+      '<div class="statline"><span>Clean cash after opening</span><strong>'+money(p.cash-G.OPEN_COST)+'</strong></div>'+
+      (p.cash-G.OPEN_COST<G.FEE?'<p>You won’t have enough to put a cop on duty this week.</p>':'')+
       '<div class="bookrow"><div><strong>'+esc(s.market.find(c=>c.id===choice).name)+'</strong><small>'+money(G.income(k))+' income</small></div>'+
       btn('−','minus','step',0,k===0)+cubeRow(k)+btn('+','plus','step',0,k===max)+'</div>'+
       '<div class="statline"><span>Remaining in reserve</span><strong>'+(p.reserve-k)+'</strong></div>'+
-      btn('Seal and place','place','primary stretch')+'</div>';
+      '<div class="actions">'+btn('Cancel','cancel')+btn('Open · '+money(G.OPEN_COST),'place','primary stretch')+'</div></div>';
   }
   document.addEventListener('click',e=>{
     const b=e.target.closest('button[data-act]');
