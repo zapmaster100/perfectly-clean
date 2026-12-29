@@ -5,7 +5,7 @@
   const key='perfectly-clean.v1';
   let s=null, mode='solo', count=5, rounds=6, names=defaultNames.slice();
   let opened=false, draft=[], choice=null, slot=null, cop=null, target=null, selectedOffer=0, error='', funding=false;
-  let saved=null;
+  let saved=null, enlarged=false, observer=null, recent=[];
   try {saved=JSON.parse(localStorage.getItem(key))} catch {}
   function save() {
     if(!s) return;
@@ -19,7 +19,7 @@
   const name=i=>esc(player(i).name);
   const color=i=>'style="--seat:'+colors[i]+'"';
   const dot=i=>'<i class="dot" '+color(i)+'></i>';
-  const who=i=>'<span class="who">'+dot(i)+name(i)+'</span>';
+  const who=i=>'<span class="who">'+dot(i)+'<span>'+name(i)+'</span></span>';
   const btn=(label,act,cls='',val='',disabled=false)=>'<button type="button" class="'+cls+'" data-act="'+act+'" data-val="'+esc(val)+'" '+(disabled?'disabled':'')+'>'+label+'</button>';
   const bot=i=>mode==='solo'&&i!==0;
   const report=()=>s.reports[s.reports.length-1];
@@ -28,8 +28,10 @@
   }
   function sync(){
     clearSelection();
+    if(!s)enlarged=false;
     // Bot decisions are displayed if a human is affected; no bot sees hidden books.
     let steps=0;
+    const before=Math.max(0,(s?.log.length||0)-1);
     while(s && mode==='solo' && steps++<100) {
       const v=G.current(s);
       if (['market','move','books'].includes(s.phase) && bot(G.actor(s))) Bots.act(s);
@@ -38,6 +40,7 @@
       else if(s.phase==='result'&&bot(v.auditor)&&bot(v.owner)) Bots.act(s);
       else break;
     }
+    recent=s?.log.slice(before)||[];
     if(s && s.phase==='move') cop=player(G.actor(s)).spent[0]?1:0;
     save();render();window.scrollTo(0,0);
   }
@@ -78,35 +81,82 @@
   function cubeRow(n) {
     return '<span class="cubes" aria-label="'+n+' white cubes">'+[0,1,2].map(i=>'<i class="'+(i<n?'full':'')+'"></i>').join('')+'</span>';
   }
+  const placeName=id=>G.isJunction(id)?name(+id.slice(1))+'’s junction':esc(s.cards[id].name);
+  const position=p=>'left:'+p.x+'px;top:'+p.y+'px;';
   function badge(i,n) {
-    return '<span class="badge" '+color(i)+' title="'+name(i)+' · Cop '+(n+1)+'">'+esc(player(i).name[0].toUpperCase())+(n+1)+'</span>';
+    const active=s.phase==='move'&&G.actor(s)===i&&cop===n;
+    return '<span class="badge '+(active?'active-cop':'')+'" '+color(i)+' title="'+name(i)+' · Cop '+(n+1)+'">'+(n+1)+'</span>';
   }
-  function space(id,d) {
+  function space(id,d,pt,route) {
     const j=G.isJunction(id), card=s.cards[id], loc=G.occupants(s,id);
     const available=d && d[id]!==undefined;
-    const info=j?'Cross to '+G.cross(s,Number(id.slice(1))).map(name).join(' / '):esc(card.name);
-    const label=j?'Junction · '+info:info;
-    const members=loc.map(x=>badge(x.i,x.n)).join('');
-    const active=s.phase==='move'&&player(G.actor(s)).cops[cop]===id;
-    const classes='space '+(j?'junction':'shop')+(available?' reachable':'')+(target===id?' selected':'')+(active?' origin':'');
+    const step=route.indexOf(id), active=s.phase==='move'&&player(G.actor(s)).cops[cop]===id;
+    const visiting=['claim','decision','result'].includes(s.phase)&&G.current(s).id===id;
+    const classes='space '+(pt.w<66?'narrow ':'')+(j?'junction':'shop')+(available?' reachable':'')+(target===id||visiting?' selected':'')+
+      (active?' origin':'')+(step>0?' on-route':'')+(loc.length>3?' busy':'');
     const revealed=s.phase==='result'&&s.results.at(-1)?.id===id&&s.results.at(-1).cubes!==null;
-    const inner= j?'<span class="cross">✚</span><small>'+G.cross(s,Number(id.slice(1))).map(x=>esc(player(x).name.slice(0,3))).join(' / ')+'</small>':
-      '<span class="shopname">'+info+'</span>'+(revealed?cubeRow(s.results.at(-1).cubes):'<span class="shutter"></span>');
-    const details=(available?'<span class="dist">'+(d[id]===0?'Stay':d[id])+'</span>':'')+'<span class="badges">'+members+'</span>';
-    return available?'<button class="'+classes+'" aria-label="'+label+', '+d[id]+' spaces" data-act="target" data-val="'+id+'">'+inner+details+'</button>':
-      '<div class="'+classes+'" title="'+label+'">'+inner+details+'</div>';
+    const members=loc.map(x=>badge(x.i,x.n)).join('');
+    const label=placeName(id)+(j?' · Free':' · '+name(pt.owner))+(available?' · '+(d[id]===0?'Stay':d[id]+' spaces'):'')+
+      (loc.length?' · '+loc.map(x=>name(x.i)+' Cop '+(x.n+1)).join(', '):'');
+    const inner=j?'<span class="junction-name">'+(pt.w<66?'Jct.':'Junction')+'</span>':
+      '<span class="shopname">'+esc(card.name)+'</span>'+(revealed?cubeRow(s.results.at(-1).cubes):'');
+    const details=(available||step>0?'<span class="dist">'+(step>0?step:d[id]===0?'Stay':d[id])+'</span>':'')+
+      '<span class="badges">'+members+'</span>';
+    const attrs='class="'+classes+'" style="'+position(pt)+'--seat:'+colors[pt.owner]+';width:'+pt.w+'px;height:'+pt.h+'px" title="'+label+'" aria-label="'+label+'" data-loc="'+id+'"';
+    return available?'<button type="button" '+attrs+' data-act="target" data-val="'+id+'" aria-pressed="'+(target===id)+'">'+inner+details+'</button>':
+      '<div '+attrs+'>'+inner+details+'</div>';
+  }
+  function road(a,b,kind) {
+    const dx=b.x-a.x,dy=b.y-a.y;
+    return '<span aria-hidden="true" class="road '+kind+'" style="'+position(a)+'width:'+Math.hypot(dx,dy)+'px;transform:rotate('+Math.atan2(dy,dx)+'rad)"></span>';
+  }
+  function boardContent(layout) {
+    const moving=s.phase==='move', i=G.actor(s), d=moving?G.targets(s,cop):null;
+    const path=moving&&target?G.routes(s,player(i).cops[cop])[target]:[];
+    const {points,roads,seats,gaps}=layout;
+    const lines=roads.map(({a,b,cross})=>road(points[a],points[b],cross?'shortcut':'ring')).join('');
+    const trail=path.slice(1).map((id,k)=>road(points[path[k]],points[id],'trail')).join('');
+    const ownerLabels=seats.map((pt,k)=>'<div class="seat '+((moving||s.phase==='market')&&k===i?'active':'')+
+      '" style="'+position(pt)+'width:'+pt.w+'px;--seat:'+colors[k]+'">'+who(k)+'</div>').join('');
+    const spots=s.players.map(p=>p.row.map(id=>space(id,d,points[id],path)).join('')).join('');
+    const insert=s.phase==='market'&&choice?gaps[i].map((pt,k)=>'<button type="button" aria-label="Insert '+(k===player(i).row.length?'at end':'before '+placeName(player(i).row[k]))+'" class="gap '+(slot===k?'picked':'')+'" data-act="gap" data-val="'+k+'" style="'+position(pt)+'">+</button>').join(''):'';
+    return lines+trail+ownerLabels+spots+insert;
+  }
+  function drawBoard() {
+    const viewport=app.querySelector?.('.board-view');
+    if(!viewport)return;
+    const board=viewport.firstElementChild;
+    const layout=Board.layout(s,viewport.clientWidth,enlarged);
+    if(board.style.width===layout.width+'px')return;
+    board.className='tabletop'+(layout.small?' compact':'');
+    board.style.width=layout.width+'px';board.style.height=layout.height+'px';
+    board.innerHTML=boardContent(layout);
+    const spot=board.querySelector('.selected,.gap.picked')||board.querySelector('.origin');
+    if(spot && viewport.scrollWidth>viewport.clientWidth) {
+      const center=spot.offsetLeft;
+      if(center<viewport.scrollLeft+spot.offsetWidth/2||center>viewport.scrollLeft+viewport.clientWidth-spot.offsetWidth/2)
+        viewport.scrollLeft=center-viewport.clientWidth/2;
+    }
+    if(spot && viewport.scrollHeight>viewport.clientHeight) {
+      const center=spot.offsetTop;
+      if(center<viewport.scrollTop+spot.offsetHeight/2||center>viewport.scrollTop+viewport.clientHeight-spot.offsetHeight/2)
+        viewport.scrollTop=center-viewport.clientHeight/2;
+    }
   }
   function street(){
-    const moving=s.phase==='move', d=moving?G.targets(s,cop):null;
-    const buying=s.phase==='market'&&choice;
-    return '<section class="street"><div class="sectionhead"><h2>Main Street</h2><span>'+(moving?'Highlighted stops are in reach':buying?'Choose a gap in your row':'Rows connect from right to left')+'</span></div>'+
-      s.players.map((p,i)=>{
-        const active=(s.phase==='market'||moving)&&i===G.actor(s);
-        const row=p.row.map((id,k)=>(buying&&active?gap(k):'')+space(id,d)).join('')+(buying&&active?gap(p.row.length):'');
-        return '<div class="lane '+(active?'active':'')+'" '+color(i)+'><div class="owner">'+who(i)+'<small>'+G.businesses(p).length+' open</small></div><div class="row">'+row+'</div></div>';
-      }).join('')+'</section>';
+    const moving=s.phase==='move';
+    const layout=Board.layout(s,app.querySelector?.('.board-view')?.clientWidth || 900,enlarged);
+    const i=G.actor(s), p=player(i);
+    const mobile=moving?'<div class="mobile-turn">'+who(i)+'<span>Cop '+(cop+1)+'</span>'+
+      (!p.spent[1-cop]?btn('Switch cop','cop','switch',1-cop):'')+'</div>':
+      s.phase==='market'?'<div class="mobile-turn">'+who(i)+'<span>'+(choice?'Choose a +':'Choose a business')+'</span></div>':'';
+    return '<section class="street"><div class="sectionhead"><h2>Main Street</h2>'+
+      '<div class="map-key"><span class="main-key">Street</span><span class="cross-key">Cross street</span></div>'+
+      btn(enlarged?'Fit table':'Enlarge','zoom','zoom')+'</div>'+
+      mobile+'<div class="board-view"><div class="tabletop" aria-label="Main Street, around the table">'+
+      boardContent(layout)+'</div></div>'+
+      (moving?'<div class="map-note">Each road segment is one step. Only the last stop counts.</div>':'')+'</section>';
   }
-  const gap=k=>btn('+','gap','gap '+(slot===k?'picked':''),k);
   function bank(){
     const data=report();
     if(!data) return '';
@@ -120,22 +170,31 @@
       const choices=s.market.map(c=>btn(esc(c.name),'buy','market-card '+(choice===c.id?'picked':''),c.id)).join('');
       const shelf='<div class="market">'+choices+'</div>';
       if(!choice) return title+'<p>Open one business for free, or pass.</p>'+shelf+btn('Pass','pass','stretch');
-      const label=slot===null?'Select a + in your row':slot===0?'Left end':slot===p.row.length?'Right end':'Before '+(G.isJunction(p.row[slot])?'the junction':esc(s.cards[p.row[slot]].name));
-      return title+'<p>Place your new business using a + in your row.</p>'+shelf+'<div class="statline"><span>Location</span><strong>'+label+'</strong></div>'+
+      const label=slot===null?'Select a + in your row':slot===0?'Start of your row':slot===p.row.length?'End of your row':'Before '+(G.isJunction(p.row[slot])?'the junction':esc(s.cards[p.row[slot]].name));
+      return title+'<p>Place your new business using a + in your row.</p>'+shelf+'<div class="placement">'+label+'</div>'+
       '<div class="actions">'+btn('Cancel','cancel')+btn('Place business','place','primary stretch','',slot===null)+'</div>';
     }
     const d=G.targets(s,cop);
     const choices=p.cops.map((loc,n)=>btn(badge(i,n)+' Cop '+(n+1),'cop',cop===n?'picked':'',n,p.spent[n])).join('');
-    let info='<p>Pick a highlighted destination. Your cop can travel up to three spaces.</p>';
+    const from=p.cops[cop];
     if (!Object.keys(d).length) return title+'<p>Not enough cash to pay this cop. No junction is in reach.</p>'+btn('Return home','recall','primary stretch');
+    const start='<div class="start-place"><span>At</span> '+placeName(from)+'</div>';
+    let info=start+'<p>Choose a gold stop up to 3 steps away. The number shows how far it is.</p>'+
+      '<div class="costs"><span>Junction</span><strong>Free</strong><span>Business</span><strong>$9</strong></div>';
+    let confirm='Confirm move';
     if(target) {
-      const j=G.isJunction(target), card=s.cards[target];
-      const label=j?'Wait at '+name(+target.slice(1))+'’s junction':(card.owner===i?'Guard ':'Visit ')+esc(card.name);
-      info='<div class="statline"><strong>'+label+'</strong><span>'+(j?'Free':'$9')+'</span></div>'+
-        '<p>'+(j?'No audit or guard duty.':card.owner===i?'Your books stay closed.':'You can negotiate before opening the books.')+'</p>';
+      const j=G.isJunction(target), card=s.cards[target], stay=target===from;
+      const path=G.routes(s,from)[target];
+      const action=j?'Wait':card.owner===i?'Guard':'Visit';
+      const outcome=j?'No audit or guard duty.':card.owner===i?'This business is protected from audits.':'You’ll speak to '+name(card.owner)+' after all cops have moved.';
+      const steps=path.map((id,k)=>'<li><b>'+(k||'•')+'</b><span>'+placeName(id)+'</span>'+
+        '<small>'+(k===path.length-1?action:k?'Pass':'Start')+'</small></li>').join('');
+      const leaving=from!==target&&!G.isJunction(from)&&s.cards[from].owner===i;
+      info='<ol class="route-list">'+steps+'</ol><p>'+outcome+(leaving?' Leaving '+placeName(from)+' removes its protection.':'')+'</p>';
+      confirm=(stay?'Stay':action)+' · '+(j?'Free':'$9');
     }
     return title+'<div class="modes">'+choices+'</div>'+info+
-      btn('Confirm move','move','primary stretch','',!target)+
+      '<div class="actions move-actions">'+(target?btn('Clear','clear-route'):'')+btn(confirm,'move','primary stretch','',!target)+'</div>'+
       (p.cash<G.FEE?'<p>Only free stops are available.</p>':'');
   }
   function encounter(){
@@ -179,7 +238,10 @@
   function publicGame(){
     const panel=s.phase==='report'?'<div class="kicker">End of week '+s.round+'</div><h2>Settled</h2><p>All business income, cop fees and transfers are included in the bank report. Exact cash balances remain private.</p>'+btn(s.round===s.rounds?'Reveal final balances':'Set next week’s books','advance','primary stretch'):
       ['market','move'].includes(s.phase)?turnPanel():encounter();
-    return '<div class="game"><div class="side"><section class="controls">'+panel+(error?'<p role="alert" class="error">'+esc(error)+'</p>':'')+'</section>'+bank()+journal()+'</div>'+street()+'</div>';
+    const updates=recent.length?recent:s.log.slice(-1);
+    const activity=updates.length && ['market','move'].includes(s.phase)?'<div class="latest">'+
+      updates.map(entry=>'<div>'+esc(entry)+'</div>').join('')+'</div>':'';
+    return '<div class="game phase-'+s.phase+(target?' preview':'')+'">'+street()+'<div class="side"><section class="controls">'+panel+(error?'<p role="alert" class="error">'+esc(error)+'</p>':'')+'</section>'+activity+bank()+journal()+'</div></div>';
   }
   function render(){
     let body;
@@ -190,11 +252,18 @@
       body=header()+(privatePhase?(s.phase==='end'?result():books()):publicGame());
       if(error&&privatePhase) body+='<p class="error" role="alert">'+esc(error)+'</p>';
     }
+    observer?.disconnect();
+    const prior=app.querySelector?.('.board-view');
+    const scroll=prior?.scrollLeft||0, vertical=prior?.scrollTop||0;
     app.innerHTML=body;
-    const focus=app.querySelector?.('.space.selected, .gap.picked, .origin');
-    if(focus) {
-      const row=focus.closest('.row');
-      if(row.scrollWidth>row.clientWidth) row.scrollLeft=focus.offsetLeft-row.offsetLeft-row.clientWidth/2+focus.clientWidth/2;
+    const viewport=app.querySelector?.('.board-view');
+    if(viewport) {
+      if(prior){viewport.scrollLeft=scroll;viewport.scrollTop=vertical;}
+      drawBoard();
+      if(typeof ResizeObserver!=='undefined') {
+        observer=new ResizeObserver(()=>drawBoard());
+        observer.observe(viewport);
+      }
     }
   }
   function act(action,val) {
@@ -214,7 +283,10 @@
       case 'plus':case 'minus':draft[+val]+=action==='plus'?1:-1;return render();
       case 'seal':G.setBooks(s,draft);break;
       case 'pass':G.open(s);break;
-      case 'buy':choice=val;slot=null;return render();
+      case 'buy':
+        choice=val;slot=null;render();
+        if(window.innerWidth<=960)app.querySelector?.('.street')?.scrollIntoView({block:'start'});
+        return;
       case 'gap':slot=+val;return render();
       case 'cancel':choice=slot=null;return render();
       case 'open-purchase':opened=true;draft=[Math.min(3,player(i).reserve)];return render();
@@ -224,7 +296,9 @@
         }
         G.open(s,choice,slot,opened?draft[0]:0);break;
       case 'cop':cop=+val;target=null;return render();
-      case 'target':target=val;return render();
+      case 'zoom':enlarged=!enlarged;return render();
+      case 'clear-route':target=null;return render();
+      case 'target':target=target===val?null:val;return render();
       case 'move':G.move(s,cop,target);break;
       case 'recall':G.move(s,cop,G.junction(i));break;
       case 'claim':

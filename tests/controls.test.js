@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const build=()=> {
-  const files=['game.js','bots.js','ui.js'];
+  const files=['game.js','bots.js','board.js','ui.js'];
   const view={innerHTML:''},handlers={},db={};
   const fields={app:view,offer:{value:'0'}};
   const document={getElementById:id=>fields[id], addEventListener:(n,cb)=>handlers[n]=cb};
@@ -58,5 +58,30 @@ test('a solo player can complete a game with the displayed controls',()=>{
       }
     }
     assert.match(t.read(),/New game/);
+  }
+});
+test('the board previews a route without moving a cop before confirmation',()=>{
+  for(const n of [4,5]){
+    const t=build();
+    t.click('mode','table');t.select('count',String(n));t.click('start');
+    for(let i=0;i<n;i++){t.click('open-books');t.click('seal');}
+    for(let i=0;i<n;i++) t.click('pass');
+    assert.equal(t.read().match(/class="road shortcut"/g).length,n===4?2:5);
+    t.click('target','j2');
+    assert.equal(t.read().match(/class="road trail"/g).length,1);
+    assert.match(t.read(),/Wait · Free/);
+    t.click('clear-route');
+    assert.doesNotMatch(t.read(),/road trail/);
+    t.click('target','j0');
+    assert.match(t.read(),/Stay · Free/);
+    t.click('cop','1');
+    assert.doesNotMatch(t.read(),/road trail/);
+    const shop=t.read().match(/title="[^"]* · 2 spaces[^"]*"[^>]*data-val="(b[0-9]+)"/)[1];
+    t.click('target',shop);
+    assert.equal(t.read().match(/class="road trail"/g).length,2);
+    assert.match(t.read(),/Visit · \$9/);
+    assert.match(t.read(),/<small>Pass<\/small>/);
+    t.click('move');
+    assert.match(t.read(),/Player 1 · Cop 2 · Player 1’s junction → .* · visited/);
   }
 });

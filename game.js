@@ -53,16 +53,21 @@ const Game = (() => {
     });
     return graph;
   }
-  function distances(s, from) {
-    const graph=places(s), q=[from], d={[from]:0};
+  // The board and the move validator use the same shortest paths. Only the
+  // last stop has to be vacant and affordable; a route may pass any space.
+  function routes(s, from) {
+    const graph=places(s), q=[from], paths={[from]:[from]};
     for (const id of q) {
-      if (d[id] === REACH) continue;
-      for (const next of graph[id]) if (d[next] === undefined) {
-        d[next]=d[id]+1;
+      if (paths[id].length > REACH) continue;
+      for (const next of graph[id]) if (!paths[next]) {
+        paths[next]=[...paths[id],next];
         q.push(next);
       }
     }
-    return d;
+    return paths;
+  }
+  function distances(s, from) {
+    return Object.fromEntries(Object.entries(routes(s,from)).map(([id,path])=>[id,path.length-1]));
   }
   function occupants(s, id) {
     const out=[];
@@ -112,12 +117,16 @@ const Game = (() => {
     // A cop who cannot afford a business and cannot reach a junction goes off duty.
     const recall = !Object.keys(d).length && id===junction(i);
     check(recall || d[id]!==undefined, 'That location is out of reach, occupied or too expensive.');
+    const from=p.cops[n];
     p.cops[n]=id;p.spent[n]=true;
+    const label=pos=>isJunction(pos)?s.players[+pos.slice(1)].name+'’s junction':s.cards[pos].name;
+    const action=recall?'recalled':isJunction(id)?'waited':s.cards[id].owner===i?'guarded':'visited';
+    s.log.push(p.name+' · Cop '+(n+1)+' · '+label(from)+(from===id?'':' → '+label(id))+
+      ' · '+action+(isJunction(id)?'':' ($'+FEE+')'));
     if (!isJunction(id)) {
       p.cash-=FEE; p.paid+=FEE;
       const card=s.cards[id];
       if (card.owner!==i) s.visits.push({auditor:i,n,id,owner:card.owner,offer:null});
-      s.log.push(p.name+(card.owner===i?' guarded ':' visited ')+card.name+'.');
     }
     if (++s.turn===2*s.players.length) {
       s.phase=s.visits.length ? 'claim' : 'report';
@@ -176,7 +185,7 @@ const Game = (() => {
     if(s.round===s.rounds) {s.phase='end';return;}
     s.round++;s.lead=(s.lead+1)%s.players.length;s.turn=0;s.phase='books';
   }
-  return {create,actor,businesses,current,cross,places,distances,occupants,targets,open,
+  return {create,actor,businesses,current,cross,places,distances,routes,occupants,targets,open,
     setBooks,move,offerLimit,offer,decide,next,advance,isJunction,junction,income,reportBand,
     FEE,REWARD,DAMAGES,ALLOWANCE,REACH};
 })();
