@@ -1,6 +1,6 @@
 (() => {
   const G=Game, app=document.getElementById('app');
-  const BUILD=6;
+  const BUILD=7;
   const buildLabel='<span class="build-number">Build '+BUILD+'</span>';
   const colors=['#f3bc43','#67c8c0','#eb836f','#99b5ef','#c6a1de'];
   const defaultNames=['Player 1','Player 2','Player 3','Player 4','Player 5'];
@@ -36,14 +36,17 @@
     const before=Math.max(0,(s?.log.length||0)-1);
     while(s && mode==='solo' && steps++<100) {
       const v=G.current(s);
-      if (['market','move','books'].includes(s.phase) && bot(G.actor(s))) Bots.act(s);
+      if (['market','move','books','cleanup'].includes(s.phase) && bot(G.actor(s))) Bots.act(s);
       else if(s.phase==='claim'&&bot(v.owner)&&bot(v.auditor)) Bots.act(s);
       else if(s.phase==='decision'&&bot(v.auditor)&&bot(v.owner)) Bots.act(s);
       else if(s.phase==='result'&&bot(v.auditor)&&bot(v.owner)) Bots.act(s);
       else break;
     }
     recent=s?.log.slice(before)||[];
-    if(s && s.phase==='move') cop=player(G.actor(s)).spent[0]?1:0;
+    if(s && s.phase==='move'){
+      const p=player(G.actor(s));
+      cop=p.spent[0]?1:p.spent[1]?0:G.onDuty(p,0)?0:1;
+    }
     save();render();window.scrollTo(0,0);
   }
   function lobby(){
@@ -74,7 +77,7 @@
     if(!opened) return body+'<p>'+(mode==='solo'?'Set your books for week '+s.round+'.':'Pass the device to '+name(i)+'. Everyone else, look away.')+'</p>'+btn('Open my books','open-books','primary stretch')+'</div>';
     body+=ledger(i)+'<div class="statline"><span>White cubes in reserve</span><strong>'+left+' / 6</strong></div><p>Use up to three cubes per business. Reserve cubes for a new business, or open it with none.</p>';
     body+='<div class="booklist">'+ids.map((id,k)=>{
-      const cubes=draft[k],guard=p.cops.includes(id);
+      const cubes=draft[k],guard=p.cops.some((pos,n)=>pos===id&&G.onDuty(p,n));
       return '<div class="bookrow"><div><strong>'+esc(s.cards[id].name)+'</strong><small>'+money(G.income(cubes))+' income'+(guard?' · Your cop here':'')+'</small></div>'+
         btn('−','minus','step',k,cubes===0)+cubeRow(cubes)+btn('+','plus','step',k,cubes===3||left===0)+'</div>';
     }).join('')+'</div>';
@@ -93,15 +96,16 @@
   function space(id,d,pt,route) {
     const j=G.isJunction(id), card=s.cards[id], loc=G.occupants(s,id);
     const available=d && d[id]!==undefined;
+    const short=available&&!G.canStop(player(G.actor(s)),cop,id);
     const step=route.indexOf(id), active=s.phase==='move'&&player(G.actor(s)).cops[cop]===id;
     const visiting=['claim','decision','result'].includes(s.phase)&&G.current(s).id===id;
     const classes='space '+(pt.w<66?'narrow ':'')+(j?'junction':'shop')+(available?' reachable':'')+(target===id||visiting?' selected':'')+
-      (active?' origin':'')+(step>0?' on-route':'')+(loc.length>3?' busy':'');
+      (active?' origin':'')+(step>0?' on-route':'')+(loc.length>3?' busy':'')+(short?' off-stop':'');
     const revealed=s.phase==='result'&&s.results.at(-1)?.id===id&&s.results.at(-1).cubes!==null;
     const members=loc.map(x=>badge(x.i,x.n)).join('');
     const guard=!j&&G.guarded(s,id);
     const label=placeName(id)+(j?' · Free':' · '+name(pt.owner))+(available?' · '+(d[id]===0?'Stay':d[id]+(d[id]===1?' space':' spaces')):'')+
-      (guard?' · Guarded':'')+
+      (short?' · Preview only, cop off duty':'')+(guard?' · Guarded':'')+
       (loc.length?' · '+loc.map(x=>name(x.i)+' Cop '+(x.n+1)+(player(x.i).offDuty?.[x.n]?' (off duty)':'')).join(', '):'');
     const inner=j?'<span class="junction-name">'+(pt.w<66?'Jct.':'Junction')+'</span>':
       '<span class="shopname">'+esc(card.name)+'</span>'+(revealed?cubeRow(s.results.at(-1).cubes):'');
@@ -116,7 +120,7 @@
     return '<span aria-hidden="true" class="road '+kind+'" style="'+position(a)+'width:'+Math.hypot(dx,dy)+'px;transform:rotate('+Math.atan2(dy,dx)+'rad)"></span>';
   }
   function boardContent(layout) {
-    const moving=s.phase==='move', i=G.actor(s), d=moving?G.targets(s,cop):null;
+    const moving=s.phase==='move', i=G.actor(s), d=moving?G.reachable(s,cop):null;
     const path=moving&&target?G.routes(s,player(i).cops[cop])[target]:[];
     const {points,roads,seats,gaps}=layout;
     const draw=(link,kind)=>{
@@ -165,7 +169,8 @@
     return '<section class="street"><div class="sectionhead"><h2>Main Street</h2>'+
       '<div class="map-key"><span class="main-key">Street</span><span class="cross-key">Cross street</span></div>'+
       btn(enlarged?'Fit table':'Enlarge','zoom','zoom')+'</div>'+
-      mobile+'<div class="board-view"><div class="tabletop" aria-label="Main Street, around the table">'+
+      mobile+(moving&&!G.onDuty(p,cop)?'<div class="duty-notice" role="status">Cop '+(cop+1)+' is off duty. Move to a junction or pass.</div>':'')+
+      '<div class="board-view"><div class="tabletop" aria-label="Main Street, around the table">'+
       boardContent(layout)+'</div></div>'+
       (moving?'<div class="map-note">Each road links two stops in one step. Only the last stop counts.</div>':'')+'</section>';
   }
@@ -190,16 +195,14 @@
       return title+'<p>Place your new business using a + in your row.</p>'+shelf+'<div class="placement">'+label+'</div>'+
       '<div class="actions">'+btn('Cancel','cancel')+btn('Place · '+price,'place','primary stretch','',slot===null)+'</div>';
     }
-    const d=G.targets(s,cop);
-    const choices=p.cops.map((loc,n)=>btn(badge(i,n)+' Cop '+(n+1),'cop',cop===n?'picked':'',n,p.spent[n])).join('');
+    const choices=p.cops.map((loc,n)=>btn(badge(i,n)+' Cop '+(n+1)+(G.onDuty(p,n)?'':' · Off duty'),'cop',cop===n?'picked':'',n,p.spent[n])).join('');
     const from=p.cops[cop];
     const start='<div class="start-place"><span>At</span> '+placeName(from)+'</div>';
-    const noStops=!Object.keys(d).length;
-    let info=start+'<p>'+(noStops?'No affordable stop in reach.': 'Choose a gold stop up to 3 steps away. Cops can share a space.')+'</p>'+
-      '<div class="costs"><span>Junction</span><strong>Free</strong><span>Business, even if staying</span><strong>$9</strong></div>';
+    let info=start+'<p>Tap a stop up to 3 steps away to preview the route. Cops can share a space.</p>'+
+      '<div class="costs"><span>Cop '+(cop+1)+'</span><strong>'+(G.onDuty(p,cop)?'On duty':'Off duty')+'</strong><span>Movement</span><strong>Free</strong></div>';
     let actions=btn('Pass movement','pass-move','stretch');
     if(target) {
-      const j=G.isJunction(target), card=s.cards[target], stay=target===from;
+      const j=G.isJunction(target), card=s.cards[target], stay=target===from, short=!G.canStop(p,cop,target);
       const path=G.routes(s,from)[target];
       const role=G.duty(s,i,target);
       const action={wait:'Wait',guard:'Guard',visit:'Visit',join:'Join',blocked:'Join'}[role];
@@ -208,26 +211,27 @@
         guard:s.visits.some(v=>v.id===target)?'Your guard will block the pending audit.':'Your guard protects this business from audits.',
         visit:()=> 'You’ll speak to '+name(card.owner)+' after all cops have moved, unless they post a guard.',
         join:()=>name(s.visits.find(v=>v.id===target).auditor)+' leads this visit. You won’t get a second audit.',
-        blocked:'The owner’s guard blocks the audit. You still pay $9 to stop here.'
+        blocked:'The owner’s guard blocks the audit.'
       }[role];
-      const outcome=typeof description==='function'?description():description;
+      const outcome=short?'Off-duty cops can’t guard or audit. Choose a junction or pass.':
+        typeof description==='function'?description():description;
       const steps=path.map((id,k)=>'<li><b>'+(k||'•')+'</b><span>'+placeName(id)+'</span>'+
-        '<small>'+(k===path.length-1?action:k?'Pass':'Start')+'</small></li>').join('');
+        '<small>'+(k===path.length-1?(short?'Off duty':action):k?'Pass':'Start')+'</small></li>').join('');
       info='<ol class="route-list">'+steps+'</ol><p>'+outcome+'</p>';
-      const confirm=(stay?'Stay':action)+' · '+(j?'Free':'$9');
-      actions=btn('Clear','clear-route')+btn(confirm,'move','primary stretch');
+      const confirm=short?'Off duty':stay?'Stay · '+(j?'Free':action):action+' · Free';
+      actions=btn('Clear','clear-route')+btn(confirm,'move','primary stretch','',short);
+      if(short)actions+=btn('Pass movement','pass-move','stretch');
     }
     return title+'<div class="modes">'+choices+'</div>'+info+
       '<div class="actions move-actions">'+actions+'</div>'+
-      (!target?'<small class="pass-note">Free. Cop '+(cop+1)+' stays put, off duty. No guard or audit.</small>':'')+
-      (p.cash<G.FEE&&!noStops?'<p>Only free stops are available.</p>':'');
+      (!target?'<small class="pass-note">Cop '+(cop+1)+' stays put. No guard or audit this turn.</small>':'');
   }
   function auditTable(){
     const rows=G.AUDIT.map(({outcome,payout,fine},n)=>{
       const owner=outcome==='closed'?'Closes · $0':money(G.income(n)-fine+(outcome==='clean'?G.DAMAGES:0));
-      return '<tr><td>'+n+'</td><td>'+owner+'</td><td>'+signed(payout)+'</td><td>'+signed(payout-G.FEE)+'</td></tr>';
+      return '<tr><td>'+n+'</td><td>'+owner+'</td><td>'+signed(payout)+'</td></tr>';
     }).join('');
-    return '<table class="audit-table"><thead><tr><th>White</th><th>Owner gets</th><th>Payout</th><th>After fee</th></tr></thead><tbody>'+rows+'</tbody></table>';
+    return '<table class="audit-table"><thead><tr><th>White</th><th>Owner gets</th><th>Auditor gets</th></tr></thead><tbody>'+rows+'</tbody></table>';
   }
   function encounter(){
     const v=G.current(s), key=esc(s.cards[v.id]?.name??s.results.at(-1).name);
@@ -244,7 +248,7 @@
       return title+'<blockquote>“My books are perfectly clean.”</blockquote>'+
         '<p>'+(v.offer?'The owner offers '+money(v.offer)+' to walk away.':'No cash offer.')+'</p>'+
         (bot(a)?btn('Hear the auditor’s decision','bot','primary stretch'):
-          '<p>Your $9 fee is already paid. Compare the offer with what you’d get from an audit.</p>'+auditTable()+
+          '<p>An audit replaces the offer. No movement fee applies.</p>'+auditTable()+
           '<div class="actions">'+btn(v.offer?'Take '+money(v.offer):'Walk away','walk')+btn('Lift screen','inspect','primary stretch')+'</div>'+
           (!bot(b)?btn('Revise offer','revise','quiet stretch'):''));
     }
@@ -255,13 +259,31 @@
     const owner=open?line('Business income',money(income))+
       (r.fine?line('Fine paid to bank',signed(-r.fine)):r.transfer?line('Compensation from auditor',signed(r.transfer)):'')+
       line('Owner keeps',money(income+r.transfer-(r.fine??0))):line('Offer paid by owner',money(r.offer));
-    const auditor=open?line(r.outcome==='clean'?'Compensation paid':'Reward from bank',signed(r.auditorNet+G.FEE)):'';
+    // Older saves recorded the audit result net of the patrol fee.
+    const payout=r.payout??(r.auditorNet+G.FEE);
+    const auditor=line(open?(r.outcome==='clean'?'Auditor pays owner':'Auditor earns from bank'):'Auditor receives',signed(payout));
     return title+'<div class="reveal">'+(open?cubeRow(r.cubes):'<span class="shutter"></span>')+'<h3>'+status+'</h3></div>'+
-      owner+auditor+line('Auditor, after fee',signed(r.auditorNet))+
+      owner+auditor+
       btn(s.decisions+1===s.visits.length?'Settle week':'Next visit','next','primary stretch');
   }
   function journal(){
     return s.log.length?'<details class="journal"><summary>Week '+s.round+' activity</summary>'+s.log.map(x=>'<p>'+esc(x)+'</p>').join('')+'</details>':'';
+  }
+  function cleanup(){
+    const i=G.actor(s),p=player(i);
+    const title='<div class="kicker">Cleanup · Week '+s.round+'</div><h2>'+who(i)+'</h2>';
+    if(!opened)return '<div class="private">'+title+
+      '<p>'+(mode==='table'?'Pass the device to '+name(i)+'. Everyone else, look away. ':'')+
+      'Income and audits are settled. Choose which cops to keep on duty next week.</p>'+btn('Review upkeep','open-upkeep','primary stretch')+'</div>';
+    const cost=draft.filter(Boolean).length*G.FEE;
+    const choices=p.cops.map((loc,n)=>'<div class="upkeep-row"><div><strong>Cop '+(n+1)+'</strong><small>'+placeName(loc)+'</small></div>'+
+      '<button type="button" class="'+(draft[n]?'picked':'')+'" aria-label="Cop '+(n+1)+' · '+(draft[n]?'On duty':'Off duty')+'" aria-pressed="'+draft[n]+'" data-act="retain" data-val="'+n+'" '+(!draft[n]&&cost+G.FEE>p.cash?'disabled':'')+'>'+
+      (draft[n]?'On duty':'Off duty')+'</button></div>').join('');
+    return '<div class="private">'+title+'<p>Tap a cop to put them on duty for week '+(s.round+1)+'. '+money(G.FEE)+' each. Off-duty cops can only move to a junction or pass.</p>'+
+      '<div class="statline"><span>Cash after payouts</span><strong>'+money(p.cash)+'</strong></div>'+choices+
+      '<div class="statline"><span>Upkeep</span><strong>'+money(cost)+'</strong></div>'+
+      '<div class="statline"><span>Cash remaining</span><strong>'+money(p.cash-cost)+'</strong></div>'+
+      '<div class="actions">'+btn('Hide','hide')+btn(cost?'Pay '+money(cost):'Keep both off duty','pay-upkeep','primary stretch')+'</div></div>';
   }
   function result(){
     const order=s.players.map((p,i)=>({i,cash:p.cash})).sort((x,y)=>y.cash-x.cash);
@@ -271,7 +293,7 @@
     '<div class="actions">'+btn('New game','new','primary stretch')+'</div></div>';
   }
   function publicGame(){
-    const panel=s.phase==='report'?'<div class="kicker">End of week '+s.round+'</div><h2>Settled</h2><p>Net profit includes opening costs, cop fees, fines and transfers. Exact cash balances remain private.</p>'+btn(s.round===s.rounds?'Reveal final balances':'Set next week’s books','advance','primary stretch'):
+    const panel=s.phase==='report'?'<div class="kicker">End of week '+s.round+'</div><h2>Settled</h2><p>Net profit includes opening costs, upkeep, fines and transfers. Exact cash balances remain private.</p>'+btn(s.round===s.rounds?'Reveal final balances':'Set next week’s books','advance','primary stretch'):
       ['market','move'].includes(s.phase)?turnPanel():encounter();
     const updates=recent.length?recent:s.log.slice(-1);
     const activity=updates.length && ['market','move'].includes(s.phase)?'<div class="latest">'+
@@ -283,8 +305,8 @@
     if (!s) body=lobby();
     else if(s.phase==='market'&&funding) body=header()+fund();
     else {
-      const privatePhase=s.phase==='books'||s.phase==='end';
-      body=header()+(privatePhase?(s.phase==='end'?result():books()):publicGame());
+      const privatePhase=s.phase==='books'||s.phase==='cleanup'||s.phase==='end';
+      body=header()+(privatePhase?(s.phase==='end'?result():s.phase==='cleanup'?cleanup():books()):publicGame());
       if(error&&privatePhase) body+='<p class="error" role="alert">'+esc(error)+'</p>';
     }
     observer?.disconnect();
@@ -314,6 +336,10 @@
         opened=true;
         draft=G.businesses(player(i)).map(id=>s.cards[id].cubes);
         return render();
+      case 'open-upkeep':
+        opened=true;draft=[false,false];return render();
+      case 'retain':draft[+val]=!draft[+val];return render();
+      case 'pay-upkeep':G.upkeep(s,draft);break;
       case 'hide':opened=false;draft=[];return render();
       case 'plus':case 'minus':draft[+val]+=action==='plus'?1:-1;return render();
       case 'seal':G.setBooks(s,draft);break;
@@ -333,7 +359,10 @@
       case 'cop':cop=+val;target=null;return render();
       case 'zoom':enlarged=!enlarged;return render();
       case 'clear-route':target=null;return render();
-      case 'target':target=target===val?null:val;return render();
+      case 'target':
+        target=target===val?null:val;render();
+        if(target&&window.innerWidth<=960)app.querySelector?.('.move-actions')?.scrollIntoView({block:'nearest'});
+        return;
       case 'move':G.move(s,cop,target);break;
       case 'pass-move':G.passMove(s,cop);break;
       case 'claim':
@@ -354,7 +383,7 @@
     const k=draft[0];
     return '<div class="private"><div class="kicker">Private purchase</div><h2>'+who(G.actor(s))+'</h2><p>Only the owner should look. Set the books for your new business from your reserve.</p>'+
       '<div class="statline"><span>Clean cash after opening</span><strong>'+money(p.cash-G.OPEN_COST)+'</strong></div>'+
-      (p.cash-G.OPEN_COST<G.FEE?'<p>You won’t have enough to put a cop on duty this week.</p>':'')+
+
       '<div class="bookrow"><div><strong>'+esc(s.market.find(c=>c.id===choice).name)+'</strong><small>'+money(G.income(k))+' income</small></div>'+
       btn('−','minus','step',0,k===0)+cubeRow(k)+btn('+','plus','step',0,k===max)+'</div>'+
       '<div class="statline"><span>Remaining in reserve</span><strong>'+(p.reserve-k)+'</strong></div>'+

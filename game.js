@@ -43,7 +43,7 @@ const Game = (() => {
       const left = deck.pop(), right = deck.pop();
       for (const card of [left,right]) s.cards[card.id] = {...card, owner:i, cubes:3};
       return {name:name.trim(), cash:18, reserve:0, row:[left.id,junction(i),right.id],
-        cops:[junction(i),junction(i)], spent:[false,false], offDuty:[false,false], paid:0, opening:0, pending:0, last:null};
+        cops:[junction(i),junction(i)], ready:[true,true], spent:[false,false], offDuty:[false,false], paid:0, opening:0, pending:0, last:null};
     });
     return s;
   }
@@ -91,11 +91,17 @@ const Game = (() => {
     if (guarded(s,id)) return 'blocked';
     return s.visits.some(v=>v.id===id)?'join':'visit';
   }
-  function targets(s, n) {
+  // Preview distance independently of the cop's duty status.
+  function reachable(s, n) {
     const i=actor(s),p=s.players[i];
     if (s.phase!=='move' || p.spent[n] || ![0,1].includes(n)) return {};
-    const d=distances(s,p.cops[n]);
-    if(p.cash<FEE) for(const id of Object.keys(d)) if(!isJunction(id)) delete d[id];
+    return distances(s,p.cops[n]);
+  }
+  const onDuty=(p,n)=>p.ready?.[n]!==false;
+  const canStop=(p,n,id)=>isJunction(id)||onDuty(p,n);
+  function targets(s, n) {
+    const p=s.players[actor(s)],d=reachable(s,n);
+    for(const id of Object.keys(d)) if(!canStop(p,n,id)) delete d[id];
     return d;
   }
   function setBooks(s, counts) {
@@ -110,7 +116,7 @@ const Game = (() => {
       s.turn=0; s.phase='market'; s.initial=false;
       s.market=s.deck.splice(-s.players.length);
       s.visits=[];s.decisions=0;s.results=[];s.log=[];
-      for (const p of s.players) {p.paid=0;p.opening=0;p.pending=0;p.spent=[false,false];p.offDuty=[false,false];}
+      for (const p of s.players) {p.paid=0;p.opening=0;p.pending=0;p.spent=[false,false];p.offDuty=p.cops.map((_,n)=>!onDuty(p,n));}
     }
   }
   function open(s, id=null, at=0, cubes=0) {
@@ -146,17 +152,17 @@ const Game = (() => {
     finishPatrol(s);
   }
   function move(s, n, id) {
-    const i=actor(s), p=s.players[i], d=targets(s,n);
-    check(d[id]!==undefined, 'That location is out of reach or too expensive.');
+    const i=actor(s), p=s.players[i], d=reachable(s,n);
+    check(d[id]!==undefined, 'That location is out of reach.');
+    check(canStop(p,n,id), 'This cop is off duty. Only junctions are available.');
     const role=duty(s,i,id);
     const from=p.cops[n];
     p.cops[n]=id;p.spent[n]=true;
     const label=pos=>isJunction(pos)?s.players[+pos.slice(1)].name+'’s junction':s.cards[pos].name;
     const action={wait:'waited',guard:'guarded',visit:'visited',blocked:'joined a guarded business',join:'joined a visit'}[role];
     s.log.push(p.name+' · Cop '+(n+1)+' · '+label(from)+(from===id?'':' → '+label(id))+
-      ' · '+action+(isJunction(id)?'':' ($'+FEE+')'));
+      ' · '+action);
     if (!isJunction(id)) {
-      p.cash-=FEE; p.paid+=FEE;
       if (role==='visit') s.visits.push({auditor:i,n,id,owner:s.cards[id].owner,offer:null});
       if (role==='guard' && s.visits.some(v=>v.id===id)) {
         s.visits=s.visits.filter(v=>v.id!==id);
@@ -183,7 +189,7 @@ const Game = (() => {
     const transfer = !inspect ? -v.offer : outcome==='clean' ? DAMAGES : 0;
     who.pending+=payout; owner.pending+=transfer-fine;
     // Reserve accepted offers until settlement so they cannot be spent twice.
-    s.results.push({...v, name:card.name, outcome, cubes:inspect?card.cubes:null, auditorNet:payout-FEE, transfer, fine});
+    s.results.push({...v, name:card.name, outcome, cubes:inspect?card.cubes:null, payout, transfer, fine});
     s.log.push(who.name+' · '+card.name+' — '+(fine?'$'+fine+' fine':outcome)+(inspect?' ('+card.cubes+' white)':'')+'.');
     if(outcome==='closed') closeBusiness(s,v);
     s.phase='result';
@@ -204,7 +210,7 @@ const Game = (() => {
     // A Build 5 save may still have a pending closure or an income forfeiture.
     for(const r of s.results) if(r.outcome==='closed' && s.cards[r.id]) closeBusiness(s,r);
     const audited=new Map(s.results.map(r=>[r.id,r]));
-    const report=s.players.map(p=>{
+    for(const p of s.players){
       let gross=0,biggest=0;
       for(const id of businesses(p)){
         const r=audited.get(id), earnings=r?.outcome==='warning'?0:income(s.cards[id].cubes);
@@ -214,18 +220,37 @@ const Game = (() => {
       const opening=p.opening??0;
       const profit=gross+p.pending-p.paid-opening;
       p.cash+=gross+p.pending;
-      p.last={gross,profit,paid:p.paid,opening,adjustment:p.pending};
-      return {band:reportBand(profit), biggest};
-    });
-    s.reports.push(report); s.phase='report';
+      p.last={gross,profit,paid:p.paid,opening,adjustment:p.pending,biggest};
+    }
+    s.turn=0;
+    if(s.round===s.rounds) finishWeek(s);
+    else s.phase='cleanup';
+  }
+  function upkeep(s, ready) {
+    check(s.phase==='cleanup' && s.round<s.rounds);
+    const p=s.players[actor(s)];
+    check(Array.isArray(ready) && ready.length===2 && ready.every(v=>typeof v==='boolean'));
+    const cost=ready.filter(Boolean).length*FEE;
+    check(cost<=Math.max(0,p.cash),'Not enough clean cash for that upkeep.');
+    p.ready=ready.slice();
+    p.cash-=cost;
+    p.paid+=cost;
+    p.last.paid+=cost;
+    p.last.profit-=cost;
+    if(++s.turn===s.players.length) finishWeek(s);
+  }
+  function finishWeek(s) {
+    s.reports.push(s.players.map(p=>({band:reportBand(p.last.profit),biggest:p.last.biggest})));
+    s.phase='report';
+    s.turn=0;
   }
   function advance(s) {
     check(s.phase==='report');
     if(s.round===s.rounds) {s.phase='end';return;}
     s.round++;s.lead=(s.lead+1)%s.players.length;s.turn=0;s.phase='books';
   }
-  return {create,actor,businesses,current,cross,places,distances,routes,occupants,targets,open,guarded,duty,passMove,
-    setBooks,move,offerLimit,offer,decide,next,advance,isJunction,junction,income,reportBand,
+  return {create,actor,businesses,current,cross,places,distances,routes,occupants,reachable,onDuty,canStop,targets,open,guarded,duty,passMove,
+    setBooks,move,offerLimit,offer,decide,next,upkeep,advance,isJunction,junction,income,reportBand,
     FEE,OPEN_COST,AUDIT,DAMAGES,ALLOWANCE,REACH};
 })();
 if (typeof module!=='undefined') module.exports=Game;

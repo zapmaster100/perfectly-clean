@@ -8,9 +8,9 @@ const Bots = (() => {
     const order=list.map((id,k)=> {
       let risk=random()*2;
       for(const [j,op] of s.players.entries()) {
-        if (j!==i && op.cops.some(c=>G.distances(s,c)[id]!==undefined)) risk+=1;
+        if (j!==i && op.cops.some((c,n)=>G.onDuty(op,n)&&G.distances(s,c)[id]!==undefined)) risk+=1;
       }
-      if (p.cops.includes(id)) risk-=2;
+      if (p.cops.some((c,n)=>c===id&&G.onDuty(p,n))) risk-=2;
       return {k,risk};
     }).sort((a,b)=>b.risk-a.risk);
     let pool=G.ALLOWANCE;
@@ -30,7 +30,8 @@ const Bots = (() => {
     G.open(s,card.id,at,Math.min(p.reserve,3));
   }
   function move(s, random=Math.random) {
-    const i=G.actor(s),p=s.players[i], n=p.spent[0]?1:p.spent[1]?0:random()<.5?0:1;
+    const i=G.actor(s),p=s.players[i], n=p.spent[0]?1:p.spent[1]?0:!G.onDuty(p,0)?1:!G.onDuty(p,1)?0:random()<.5?0:1;
+    if(!G.onDuty(p,n)) return G.passMove(s,n);
     const choices=Object.entries(G.targets(s,n)).filter(([id])=>{
       const role=G.duty(s,i,id);
       return role!=='blocked' && role!=='join' && !(role==='guard' && G.guarded(s,id));
@@ -40,7 +41,7 @@ const Bots = (() => {
       else if (s.cards[id].owner===i) {
         const exposed=3-s.cards[id].cubes;
         score+=exposed*1.4-3;
-        if (s.players.some((op,j)=>j!==i && op.cops.some(pos=>G.distances(s,pos)[id]!==undefined))) score+=1;
+        if (s.players.some((op,j)=>j!==i && op.cops.some((pos,k)=>G.onDuty(op,k)&&G.distances(s,pos)[id]!==undefined))) score+=1;
       } else {
         const j=s.cards[id].owner, op=s.players[j];
         score+=G.businesses(op).length>2? 1.2 : -.7;
@@ -65,6 +66,20 @@ const Bots = (() => {
     likelihood-=v.offer/19;
     G.decide(s,random()<likelihood);
   }
+  function cleanup(s) {
+    const i=G.actor(s), p=s.players[i];
+    // Prefer the cop with the most useful stops. Keep cash for expansion.
+    const scores=p.cops.map(loc=>Object.keys(G.distances(s,loc)).reduce((sum,id)=>{
+      if(G.isJunction(id))return sum;
+      const card=s.cards[id];
+      return sum+(card.owner===i? (3-card.cubes)*.5 : G.businesses(s.players[card.owner]).length>2 ? 1 : .25);
+    },0));
+    const ready=[false,false], first=scores[1]>scores[0]?1:0;
+    const reserve=s.round+1<s.rounds?G.OPEN_COST:0;
+    if(p.cash>=G.FEE && scores[first]>=2 && (p.cash>=reserve+G.FEE||s.round+1===s.rounds)) ready[first]=true;
+    if(ready[first]&&p.cash>=reserve+G.FEE*2&&scores[1-first]>=4) ready[1-first]=true;
+    G.upkeep(s,ready);
+  }
   function act(s, random=Math.random) {
     switch (s.phase) {
       case 'books': return G.setBooks(s,books(s,G.actor(s),random));
@@ -73,6 +88,7 @@ const Bots = (() => {
       case 'claim': return claim(s,random);
       case 'decision': return decide(s,random);
       case 'result': return G.next(s);
+      case 'cleanup': return cleanup(s);
       case 'report': return G.advance(s);
     }
   }

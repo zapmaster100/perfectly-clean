@@ -34,7 +34,7 @@ test('routes can pass an occupied business or end there',()=>{
   G.move(s,0,stop);
   assert.equal(s.visits.length,1);
   assert.equal(s.visits[0].id,stop);
-  assert.equal(s.players[0].cash,9);
+  assert.equal(s.players[0].cash,18);
 });
 test('all stops stay on the table without overlap at phone and desktop sizes',()=>{
   for(const n of [4,5]){

@@ -67,6 +67,15 @@ header{display:flex;align-items:center;gap:12px;min-height:80px;margin-bottom:23
 .private{max-width:530px;margin:clamp(20px,6vh,66px) auto;padding:30px;box-shadow:0 12px 32px #0004}
 .bookrow{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--edge)}
 .bookrow>div{flex:1;overflow-wrap:anywhere}
+.upkeep-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--edge);padding:12px 0}
+.upkeep-row>div{min-width:0;overflow-wrap:anywhere}
+.upkeep-row button{flex:none;min-width:106px;padding:9px 12px}
+.duty-notice{border-left:3px solid var(--gold);padding:4px 10px;margin:0 0 10px;font-size:14px;color:var(--paper)}
+.space.off-stop:not(.selected,.on-route){border:1px dashed #acb8ad;box-shadow:none;background:#1a332b}
+.space.off-stop:not(.selected,.on-route) .dist{background:#4a5f54;color:#fff}
+.move-actions{flex-wrap:wrap}
+.move-actions .primary{flex:1 1 auto;width:auto}
+
 .step{padding:0;width:41px;font-size:22px}
 .cubes{display:flex;align-items:center;gap:6px}
 .cubes i{width:18px;height:18px;display:block;border:1px solid #8c9e92;border-radius:3px}
