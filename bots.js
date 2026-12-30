@@ -2,6 +2,13 @@
 // No opponent cube count is read before an audit.
 const Bots = (() => {
   const G=typeof module!=="undefined"?require("./game.js"):Game;
+  // Compare last week's public take to the number of shops that earned it.
+  // A new purchase hasn't earned anything yet. Older saves lack this total.
+  function highTake(s,i) {
+    const total=s.reports.at(-1)?.[i];
+    const shops=G.businesses(s.players[i]).filter(id=>s.cards[id].opened!==s.round).length;
+    return typeof total==='number' && shops>0 && total>=9*shops;
+  }
   function books(s, i, random=Math.random) {
     const p=s.players[i], list=G.businesses(p);
     const counts=list.map(()=>0);
@@ -45,7 +52,7 @@ const Bots = (() => {
       } else {
         const j=s.cards[id].owner, op=s.players[j];
         score+=G.businesses(op).length>2? 1.2 : -.7;
-        if (s.reports.at(-1)?.[j].biggest===12) score+=.45;
+        if (highTake(s,j)) score+=.45;
         if(s.cards[id].opened===s.round) score+=.6;
       }
       return {id,score:score-d*.15};
@@ -59,9 +66,9 @@ const Bots = (() => {
     G.offer(s,Math.min(G.offerLimit(s,v.owner),amount));
   }
   function decide(s,random=Math.random) {
-    const v=G.current(s),op=s.players[v.owner],known=s.reports.at(-1)?.[v.owner];
+    const v=G.current(s),op=s.players[v.owner];
     let likelihood=G.businesses(op).length>=3 ? .73 : .38;
-    if (known?.biggest===12) likelihood+=.06;
+    if (highTake(s,v.owner)) likelihood+=.06;
     if (s.cards[v.id].opened===s.round) likelihood+=.12;
     likelihood-=v.offer/19;
     G.decide(s,random()<likelihood);
@@ -104,6 +111,7 @@ const Bots = (() => {
         const options=outside.length?outside:r.exits;
         return G.relocate(s,options[Math.floor(random()*options.length)]);
       }
+      case 'earnings': return G.stow(s);
       case 'report': return G.advance(s);
     }
   }

@@ -1,13 +1,13 @@
 (() => {
   const G=Game, app=document.getElementById('app');
-  const BUILD=10;
+  const BUILD=11;
   const buildLabel='<span class="build-number">Build '+BUILD+'</span>';
   const colors=['#f3bc43','#67c8c0','#eb836f','#99b5ef','#c6a1de'];
   const defaultNames=['Player 1','Player 2','Player 3','Player 4','Player 5'];
   const key='perfectly-clean.v1';
   let s=null, mode='solo', count=5, rounds=6, names=defaultNames.slice();
   let opened=false, draft=[], choice=null, slot=null, cop=null, target=null, selectedOffer=0, error='', funding=false;
-  let saved=null, enlarged=false, observer=null, recent=[];
+  let saved=null, enlarged=false, observer=null, recent=[], wallet=null;
   try {saved=JSON.parse(localStorage.getItem(key))} catch {}
   function save() {
     if(!s) return;
@@ -24,9 +24,9 @@
   const who=i=>'<span class="who">'+dot(i)+'<span>'+name(i)+'</span></span>';
   const btn=(label,act,cls='',val='',disabled=false)=>'<button type="button" class="'+cls+'" data-act="'+act+'" data-val="'+esc(val)+'" '+(disabled?'disabled':'')+'>'+label+'</button>';
   const bot=i=>mode==='solo'&&i!==0;
-  const report=()=>s.reports[s.reports.length-1];
+  const take=i=>'<strong class="take">'+money(s.earnings[i])+'</strong>';
   function clearSelection(){
-    opened=false;funding=false;draft=[];choice=null;slot=null;cop=null;target=null;selectedOffer=0;error='';
+    opened=false;funding=false;wallet=null;draft=[];choice=null;slot=null;cop=null;target=null;selectedOffer=0;error='';
   }
   function sync(){
     clearSelection();
@@ -69,6 +69,16 @@
     const p=player(i), prior=p.last;
     return '<div class="statline"><span>Clean cash</span><strong>'+money(p.cash)+'</strong></div>'+
       (prior?'<div class="statline"><span>Last week’s profit</span><strong>'+signed(prior.profit)+'</strong></div>':'');
+  }
+  function cashControl(){
+    if(!['market','move','claim','decision'].includes(s.phase))return '';
+    if(mode==='solo')return '<div class="statline"><span>Your cash</span><strong>'+money(player(0).cash)+'</strong></div>';
+    const i=s.phase==='claim'?G.current(s).owner:s.phase==='decision'?G.current(s).auditor:G.actor(s);
+    return btn('Check my cash','cash','cash-button',i);
+  }
+  function cashScreen(){
+    return '<div class="private"><div class="kicker">Private balance</div><h2>'+who(wallet)+'</h2>'+
+      ledger(wallet)+btn('Hide balance','hide','primary stretch')+'</div>';
   }
   function books(){
     const i=G.actor(s), p=player(i), ids=G.businesses(p);
@@ -135,7 +145,8 @@
       return draw(link,'trail');
     }).join('');
     const ownerLabels=seats.map((pt,k)=>'<div class="seat '+((moving||s.phase==='market')&&k===i?'active':'')+
-      '" style="'+position(pt)+'width:'+pt.w+'px;--seat:'+colors[k]+'">'+who(k)+'</div>').join('');
+      '" style="'+position(pt)+'width:'+pt.w+'px;--seat:'+colors[k]+'">'+
+      (s.phase==='earnings'?'<span class="who" title="'+name(k)+'"><span>'+name(k)+'</span>'+take(k)+'</span>':who(k))+'</div>').join('');
     const pay=tracks.map((pt,k)=>payTrack(k,pt)).join('');
     const spots=s.players.map(p=>p.row.map(id=>space(id,d,points[id],path)).join('')).join('');
     const insert=s.phase==='market'&&choice?gaps[i].map(pt=>{
@@ -187,17 +198,18 @@
       '<div class="map-note">'+(moving?'Each road is one step. Only the last stop counts. ':'')+
       (s.round+(s.phase==='report'?1:0)>=s.rounds?'Final week: charts show pay already settled.':'Charts above the junctions show pay due at cleanup.')+'</div></section>';
   }
-  function bank(){
-    const data=report();
-    if(!data) return '';
-    return '<section class="bank"><div class="sectionhead"><h2>Bank report</h2><span>Week '+s.reports.length+'</span></div><table><thead><tr><th>Player</th><th>Net profit</th><th>Top deposit</th></tr></thead><tbody>'+
-      data.map((r,i)=>'<tr><td>'+who(i)+'</td><td>'+r.band+'</td><td>'+money(r.biggest)+'</td></tr>').join('')+'</tbody></table></section>';
+  function earningsPanel(){
+    const rows=s.players.map((p,i)=>'<div class="statline">'+who(i)+take(i)+'</div>').join('');
+    const next=s.round===s.rounds?'No upkeep in the final week.':'Next, pay your cops in private.';
+    return '<div class="kicker">Cleanup · Week '+s.round+'</div><h2>Business earnings</h2>'+
+      '<p>Each player’s open businesses, before fines. Audit payments and deals stay private.</p>'+
+      '<div class="earnings-list">'+rows+'</div>'+btn('Put cash away','stow','primary stretch')+'<small>'+next+'</small>';
   }
   function turnPanel(){
     const i=G.actor(s), p=player(i);
     const title='<div class="kicker">'+(s.phase==='market'?'Market':p.ready?.every(Boolean)?'Patrol · Turn '+(s.turn<s.players.length?1:2)+' of 2':'Patrol · One cop')+'</div><h2>'+who(i)+'</h2>';
     if(s.phase==='market') {
-      const affordable=p.cash>=G.OPEN_COST;
+      const affordable=mode==='table'||p.cash>=G.OPEN_COST;
       const choices=s.market.map(c=>btn(esc(c.name),'buy','market-card '+(choice===c.id?'picked':''),c.id,!affordable)).join('');
       const shelf='<div class="market">'+choices+'</div>';
       const price=money(G.OPEN_COST);
@@ -255,7 +267,7 @@
     if(s.phase==='claim') {
       if(bot(b))return title+'<p>'+name(b)+' is about to make a claim.</p>'+btn('Hear the owner','bot','primary stretch');
       return title+'<p>'+name(b)+', make your claim. You can also offer clean cash to keep the books closed.</p>'+
-        '<label>Offer to walk away ($)<input id="offer" type="number" inputmode="numeric" min="0" step="1" value="'+selectedOffer+'"></label>'+
+        '<label>Offer to walk away ($)<input id="offer" type="number" inputmode="numeric" min="0" step="1" value="'+esc(selectedOffer)+'"></label>'+
         btn('“My books are perfectly clean.”','claim','primary stretch');
     }
     if(s.phase==='decision') {
@@ -272,13 +284,13 @@
     const income=!open||r.outcome==='closed'||r.outcome==='warning'?0:G.income(r.cubes);
     const owner=open?line('Business income',money(income))+
       (r.fine?line('Fine paid to bank',signed(-r.fine)):r.transfer?line('Compensation from auditor',signed(r.transfer)):'')+
-      line('Owner keeps',money(income+r.transfer-(r.fine??0))):line('Offer paid by owner',money(r.offer));
+      line('Owner’s net',money(income+r.transfer-(r.fine??0))):line('Offer paid by owner',money(r.offer));
     // Older saves recorded the audit result net of the patrol fee.
     const payout=r.payout??(r.auditorNet+9);
     const auditor=line(open?(r.outcome==='clean'?'Auditor pays owner':'Auditor earns from bank'):'Auditor receives',signed(payout));
     const result=title+'<div class="reveal">'+(open?cubeRow(r.cubes):'<span class="shutter"></span>')+'<h3>'+status+'</h3></div>'+owner+auditor;
     return result+(r.outcome==='closed'?'<p>The cop stays here until cleanup. The owner then chooses left or right.</p>':'')+
-      btn(s.decisions+1===s.visits.length?'Settle week':'Next visit','next','primary stretch');
+      btn(s.decisions+1===s.visits.length?'Start cleanup':'Next visit','next','primary stretch');
   }
   function closurePanel(r){
     const title='<div class="kicker">Cleanup · Week '+s.round+'</div><h2>'+esc(r.name)+'</h2>';
@@ -336,22 +348,25 @@
   function result(){
     const order=s.players.map((p,i)=>({i,cash:p.cash})).sort((x,y)=>y.cash-x.cash);
     const winners=order.filter(x=>x.cash===order[0].cash);
-    return '<div class="private"><div class="kicker">Final balances</div><h2>'+winners.map(x=>name(x.i)).join(' &amp; ')+(winners.length===1?' wins':' tie')+'</h2>'+
-    order.map(x=>'<div class="statline">'+who(x.i)+'<strong>'+money(x.cash)+'</strong></div>').join('')+
+    const balances=mode==='solo'?ledger(0):'<p>Check your own balance in private.</p>'+
+      s.players.map((p,i)=>'<div class="statline">'+who(i)+btn('Check balance','cash','',i)+'</div>').join('');
+    return '<div class="private"><div class="kicker">Final results</div><h2>'+winners.map(x=>name(x.i)).join(' &amp; ')+(winners.length===1?' wins':' tie')+'</h2>'+
+    balances+
     '<div class="actions">'+btn('New game','new','primary stretch')+'</div></div>';
   }
   function publicGame(){
     const pending=G.relocation(s);
-    const panel=pending?closurePanel(pending):s.phase==='report'?'<div class="kicker">End of week '+s.round+'</div><h2>Settled</h2><p>Net profit includes opening costs, upkeep, fines and transfers. Exact cash balances remain private.</p>'+btn(s.round===s.rounds?'Reveal final balances':'Set next week’s books','advance','primary stretch'):
+    const panel=pending?closurePanel(pending):s.phase==='earnings'?earningsPanel():s.phase==='report'?'<div class="kicker">End of week '+s.round+'</div><h2>Settled</h2>'+btn(s.round===s.rounds?'See who won':'Set next week’s books','advance','primary stretch'):
       ['market','move'].includes(s.phase)?turnPanel():encounter();
     const updates=recent.length?recent:s.log.slice(-1);
     const activity=updates.length && ['market','move'].includes(s.phase)?'<div class="latest">'+
       updates.map(entry=>'<div>'+esc(entry)+'</div>').join('')+'</div>':'';
-    return '<div class="game phase-'+s.phase+(target?' preview':'')+'">'+street()+'<div class="side"><section class="controls">'+panel+(error?'<p role="alert" class="error">'+esc(error)+'</p>':'')+'</section>'+activity+bank()+journal()+'</div></div>';
+    return '<div class="game phase-'+s.phase+(target?' preview':'')+'">'+street()+'<div class="side"><section class="controls">'+panel+(error?'<p role="alert" class="error">'+esc(error)+'</p>':'')+cashControl()+'</section>'+activity+journal()+'</div></div>';
   }
   function render(){
     let body;
     if (!s) body=lobby();
+    else if(wallet!==null) body=header()+cashScreen();
     else if(s.phase==='market'&&funding) body=header()+fund();
     else {
       const privatePhase=s.phase==='books'||(s.phase==='cleanup'&&!G.relocation(s))||s.phase==='end';
@@ -389,7 +404,10 @@
         opened=true;draft=[false,false];return render();
       case 'retain':draft[+val]=!draft[+val];return render();
       case 'pay-upkeep':G.upkeep(s,draft);break;
-      case 'hide':opened=false;draft=[];return render();
+      case 'cash':
+        if(s.phase==='claim')selectedOffer=document.getElementById('offer').value;
+        wallet=+val;return render();
+      case 'hide':opened=false;wallet=null;draft=[];return render();
       case 'plus':case 'minus':draft[+val]+=action==='plus'?1:-1;return render();
       case 'seal':G.setBooks(s,draft);break;
       case 'pass':G.open(s);break;
@@ -423,6 +441,7 @@
       case 'walk':case 'inspect':G.decide(s,action==='inspect');break;
       case 'relocate':if(!bot(G.actor(s)))G.relocate(s,val);break;
       case 'next':G.next(s);break;
+      case 'stow':G.stow(s);break;
       case 'bot':Bots.act(s);break;
       case 'advance':G.advance(s);break;
       default:return;
@@ -432,6 +451,9 @@
   function fund(){
     const p=player(G.actor(s)), max=Math.min(p.reserve,3);
     if(!opened) return '<div class="private"><div class="kicker">Private purchase</div><h2>'+who(G.actor(s))+'</h2><p>Set your new books in private.</p>'+btn('Open purchase','open-purchase','primary stretch')+'</div>';
+    if(p.cash<G.OPEN_COST)return '<div class="private"><div class="kicker">Private purchase</div><h2>'+who(G.actor(s))+'</h2>'+
+      ledger(G.actor(s))+'<p>Opening costs '+money(G.OPEN_COST)+'. You don’t have enough cash.</p>'+
+      '<div class="actions">'+btn('Cancel','cancel')+btn('Pass','pass','primary stretch')+'</div></div>';
     const k=draft[0];
     return '<div class="private"><div class="kicker">Private purchase</div><h2>'+who(G.actor(s))+'</h2><p>Only the owner should look. Set the books for your new business from your reserve.</p>'+
       '<div class="statline"><span>Clean cash after opening</span><strong>'+money(p.cash-G.OPEN_COST)+'</strong></div>'+

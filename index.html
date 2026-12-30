@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0c2323">
   <title>Perfectly Clean · A game of crooked cops</title>
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
   <main id="app"></main>
@@ -25,19 +25,19 @@
     <p>Movement is free. Choose <strong>Stay &amp; guard</strong> to keep an on-duty cop at your business. <strong>Pass movement</strong> elsewhere leaves the cop in place without starting an audit. A hollow pawn has passed and won’t start an audit.</p>
     <p>One of your active cops on your business blocks all visits there, even if they arrived later. Otherwise, the first visiting cop handles the audit. Other cops can join but don’t get a second audit. Flip a closed business face down. Leave the cops there until cleanup.</p>
     <h3>Talk before you look</h3>
-    <p>After all moves, each owner claims their books are clean. Negotiate an offer, then decide whether to audit. Walk away to accept the offer, or open the books and refuse it. The bank collects fines and pays the auditor $18, $12 or $6 for zero, one or two cubes. Upkeep is separate from the audit. A clean audit can take your balance below zero.</p>
+    <p>After all moves, each owner claims their books are clean. Negotiate an offer, then decide whether to audit. Walk away to accept the offer, or open the books and refuse it. The bank collects fines and pays the auditor $18, $12 or $6 for zero, one or two cubes. Settle each visit with private cash immediately. If a fine or compensation takes your balance below zero, your next earnings cover that shortfall first.</p>
     <h3>Cleanup and upkeep</h3>
-    <p>Collect income and settle audits first. For each closed business, the owner moves the auditing cop to the next open stop on either side of Main Street. Skip any other closed cards. This move does not trigger an audit or guard a shop. Other visitors return home. Remove the closed card, then choose up to two cops for next week. The numbered cubes above each junction show what each cop wants at cleanup. In the final week they show what you already paid. A new hire starts at your junction for $6. Each time you pay a cop, move their cube up $3. A hollow cube at $6 means the slot is available to hire. Snitch on a working cop by not paying them. Their cube goes to Out for a full week, then returns to $6 at the next cleanup. Passing doesn’t refund upkeep. Skip upkeep after the last week.</p>
-    <h3>Bank report</h3>
-    <p>The public report shows a range for each player’s net profit, including opening costs, upkeep, fines and transfers. The top deposit is the largest single business income after fines, before transfers or fees. Review your exact balance in private. After the final week, reveal all balances. Ties share the win.</p>
+    <p>After all visits, for each closed business, the owner moves the auditing cop to the next open stop on either side of Main Street. Skip any other closed cards. This move does not trigger an audit or guard a shop. Other visitors return home. Remove the closed card. Once all closures are resolved, reveal everyone’s business earnings together. Select <strong>Put cash away</strong> to add the money to your private balance. Then choose up to two cops for next week in private. The numbered cubes above each junction show what each cop wants at cleanup. In the final week they show what you already paid. A new hire starts at your junction for $6. Each time you pay a cop, move their cube up $3. A hollow cube at $6 means the slot is available to hire. Snitch on a working cop by not paying them. Their cube goes to Out for a full week, then returns to $6 at the next cleanup. Passing doesn’t refund upkeep. Skip upkeep after the last week.</p>
+    <h3>Business earnings</h3>
+    <p>Add up all your open businesses. Show only the total, before fines. A one-cube shop still adds $9 even if you paid a $9 fine. Closed shops add nothing. Keep audit rewards, compensation, offers, fines, opening costs and cop pay out of this total. Use Check my cash to see your own balance in private. After the last week, the game announces the winner. Each player can check their final balance privately. Ties share the win.</p>
   </dialog>
   <dialog id="reset" aria-labelledby="reset-title">
     <h2 id="reset-title">End this game?</h2><p>The current table and all hidden books will be cleared.</p>
     <div class="actions"><button data-act="close">Cancel</button><button class="primary" data-act="new">End game</button></div>
   </dialog>
-  <script src="game.js?v=10"></script>
-  <script src="bots.js?v=10"></script>
-  <script src="board.js?v=10"></script>
-  <script src="ui.js?v=10"></script>
+  <script src="game.js?v=11"></script>
+  <script src="bots.js?v=11"></script>
+  <script src="board.js?v=11"></script>
+  <script src="ui.js?v=11"></script>
 </body>
 </html>

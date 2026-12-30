@@ -26,9 +26,6 @@ const Game = (() => {
   const junction = n => 'j' + n;
   const isJunction = id => id.startsWith('j');
   const income = cubes => 12 - 3 * cubes;
-  function reportBand(sum) {
-    return sum < 0 ? 'Loss' : sum < 12 ? '$0–11' : sum < 24 ? '$12–23' : sum < 36 ? '$24–35' : '$36+';
-  }
   function create(names, rounds = 6, random = Math.random) {
     check([4, 5].includes(names.length) && new Set(names.map(x=>x.trim().toLowerCase())).size === names.length && names.every(x=>x.trim()),'Use four or five distinct player names.');
     check(Number.isInteger(rounds) && rounds > 0 && rounds <= 8);
@@ -43,7 +40,7 @@ const Game = (() => {
       const left = deck.pop(), right = deck.pop();
       for (const card of [left,right]) s.cards[card.id] = {...card, owner:i, cubes:3};
       return {name:name.trim(), cash:18, reserve:0, row:[left.id,junction(i),right.id],
-        cops:[junction(i),junction(i)], ready:[true,false], quotes:[FEE,FEE], out:[false,false], spent:[false,false], offDuty:[false,true], paid:0, opening:0, pending:0, last:null};
+        cops:[junction(i),junction(i)], ready:[true,false], quotes:[FEE,FEE], out:[false,false], spent:[false,false], offDuty:[false,true], paid:0, opening:0, adjustment:0, last:null};
     });
     return s;
   }
@@ -121,7 +118,7 @@ const Game = (() => {
       s.market=s.deck.splice(-s.players.length);
       s.visits=[];s.decisions=0;s.results=[];s.log=[];
       for (const p of s.players) {
-        p.paid=0;p.opening=0;p.pending=0;
+        p.paid=0;p.opening=0;p.adjustment=0;
         p.spent=[false,false];p.relocated=[false,false];p.offDuty=p.cops.map((_,n)=>!onDuty(p,n));
       }
     }
@@ -172,6 +169,14 @@ const Game = (() => {
     for(const p of s.players) {
       p.quotes??=[FEE,FEE];
       p.out??=[false,false];
+      // Build 10 deferred audit payments, then credited all income before
+      // moving cops. Migrate only the unfinished part of a saved week.
+      if(p.adjustment===undefined){
+        p.adjustment=p.pending??0;
+        if(['claim','decision','result'].includes(s.phase))p.cash+=p.adjustment;
+        if(relocation(s) && p.last)p.cash-=p.last.gross;
+        delete p.pending;
+      }
     }
     // Build 7 could save a paid guard as off duty after passing. Repair only pending visits.
     if(!['move','claim','decision','result'].includes(s.phase))return;
@@ -216,8 +221,7 @@ const Game = (() => {
     finishPatrol(s);
   }
   function offerLimit(s,i) {
-    const committed=s.results.filter(r=>r.owner===i && r.outcome==='backed down').reduce((sum,r)=>sum+r.offer,0);
-    return Math.max(0,s.players[i].cash-committed);
+    return Math.max(0,s.players[i].cash);
   }
   function offer(s,amount) {
     check(s.phase==='claim');
@@ -231,8 +235,9 @@ const Game = (() => {
     const v=current(s), card=s.cards[v.id], who=s.players[v.auditor], owner=s.players[v.owner];
     const {outcome,payout,fine}=inspect?AUDIT[card.cubes]:{outcome:'backed down',payout:v.offer,fine:0};
     const transfer = !inspect ? -v.offer : outcome==='clean' ? DAMAGES : 0;
-    who.pending+=payout; owner.pending+=transfer-fine;
-    // Reserve accepted offers until settlement so they cannot be spent twice.
+    // Settle each visit behind the screens. The public pile is shop income only.
+    who.cash+=payout; owner.cash+=transfer-fine;
+    who.adjustment+=payout; owner.adjustment+=transfer-fine;
     s.results.push({...v, name:card.name, outcome, cubes:inspect?card.cubes:null, payout, transfer, fine});
     s.log.push(who.name+' · '+card.name+' — '+(fine?'$'+fine+' fine':outcome)+(inspect?' ('+card.cubes+' white)':'')+'.');
     // Keep the flipped card and its occupants in place until all visits are resolved.
@@ -272,7 +277,7 @@ const Game = (() => {
     p.relocated[r.n]=true;
     const label=isJunction(id)?s.players[+id.slice(1)].name+'’s junction':s.cards[id].name;
     s.log.push(s.players[r.owner].name+' sent '+p.name+'’s Cop '+(r.n+1)+' to '+label+'.');
-    if(!relocation(s) && s.round===s.rounds)finishWeek(s);
+    if(!relocation(s))revealEarnings(s);
   }
   function next(s) {
     check(s.phase==='result');
@@ -281,24 +286,31 @@ const Game = (() => {
   }
   function settle(s) {
     queueClosures(s);
-    const audited=new Map(s.results.map(r=>[r.id,r]));
-    for(const p of s.players){
-      // The missed week is complete. A replacement can now be hired at base pay.
-      p.out=[false,false];
-      let gross=0,biggest=0;
-      for(const id of businesses(p)){
-        const r=audited.get(id), earnings=s.cards[id].closed||r?.outcome==='warning'?0:income(s.cards[id].cubes);
-        gross+=earnings;
-        biggest=Math.max(biggest,earnings-(r?.fine??0));
-      }
-      const opening=p.opening??0;
-      const profit=gross+p.pending-p.paid-opening;
-      p.cash+=gross+p.pending;
-      p.last={gross,profit,paid:p.paid,opening,adjustment:p.pending,biggest};
-    }
     s.turn=0;
     s.phase='cleanup';
-    if(s.round===s.rounds && !relocation(s)) finishWeek(s);
+    if(!relocation(s))revealEarnings(s);
+  }
+  function revealEarnings(s) {
+    // Wait for the very last closed card to come off the street.
+    const forfeited=new Set(s.results.filter(r=>r.outcome==='warning').map(r=>r.id));
+    s.earnings=s.players.map(p=>businesses(p).reduce((sum,id)=>
+      sum+(forfeited.has(id)?0:income(s.cards[id].cubes)),0));
+    s.phase='earnings';
+  }
+  function stow(s) {
+    check(s.phase==='earnings');
+    for(const [i,p] of s.players.entries()){
+      // The missed week is complete. A replacement can now be hired at base pay.
+      p.out=[false,false];
+      const gross=s.earnings[i];
+      const opening=p.opening??0;
+      const profit=gross+p.adjustment-p.paid-opening;
+      p.cash+=gross;
+      p.last={gross,profit,paid:p.paid,opening,adjustment:p.adjustment};
+    }
+    delete s.earnings;
+    if(s.round===s.rounds)finishWeek(s);
+    else s.phase='cleanup';
   }
   function upkeep(s, ready) {
     check(s.phase==='cleanup' && s.round<s.rounds && !relocation(s));
@@ -317,7 +329,7 @@ const Game = (() => {
     if(++s.turn===s.players.length) finishWeek(s);
   }
   function finishWeek(s) {
-    s.reports.push(s.players.map(p=>({band:reportBand(p.last.profit),biggest:p.last.biggest})));
+    s.reports.push(s.players.map(p=>p.last.gross));
     s.phase='report';
     s.turn=0;
   }
@@ -334,7 +346,7 @@ const Game = (() => {
     s.round++;s.lead=(s.lead+1)%s.players.length;s.turn=0;s.phase='books';
   }
   return {create,actor,businesses,current,cross,places,distances,routes,occupants,reachable,onDuty,canHold,targets,open,guarded,duty,passMove,
-    setBooks,move,offerLimit,offer,decide,relocation,relocate,next,upkeep,advance,resume,isJunction,junction,income,reportBand,
+    setBooks,move,offerLimit,offer,decide,relocation,relocate,next,stow,upkeep,advance,resume,isJunction,junction,income,
     quote,upkeepCost,FEE,RAISE,OPEN_COST,AUDIT,DAMAGES,ALLOWANCE,REACH};
 })();
 if (typeof module!=='undefined') module.exports=Game;

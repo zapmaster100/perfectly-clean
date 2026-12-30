@@ -54,7 +54,7 @@ header{display:flex;align-items:center;gap:12px;min-height:80px;margin-bottom:23
 .sectionhead,.dialog-title,.statline{display:flex;align-items:center;justify-content:space-between;gap:15px}
 .sectionhead{margin:0 0 14px}
 .sectionhead>span{color:var(--muted);font-size:11px;letter-spacing:.035em;text-align:right}
-.controls,.bank,.journal,.private,dialog{padding:22px;background:var(--card);border-radius:8px;border:1px solid var(--edge);min-width:0}
+.controls,.journal,.private,dialog{padding:22px;background:var(--card);border-radius:8px;border:1px solid var(--edge);min-width:0}
 .controls h2,.private h2{font-size:32px;margin:0 0 14px}
 .controls .modes .badge{margin-right:5px}
 .controls .modes button{display:flex;justify-content:center;align-items:center;gap:4px;padding:8px 4px}
@@ -126,6 +126,20 @@ header{min-height:64px;margin-bottom:14px}
 .seat .who{background:#17352f;border-radius:5px;white-space:nowrap;display:inline-flex;vertical-align:middle;overflow:hidden;max-width:100%;padding:4px 6px;text-overflow:ellipsis}
 .seat .who>span{overflow:hidden;text-overflow:ellipsis}
 .seat.active .who{background:#0b211d;box-shadow:0 0 0 1px var(--seat);border-radius:5px}
+.take{color:var(--gold);font:16px/1.2 var(--mono);white-space:nowrap;flex:none}
+.seat .take{font-weight:bold}
+.phase-earnings .seat .who{gap:6px;background:#0b211d;padding:4px 5px}
+.phase-earnings .seat .who>span{min-width:0}
+.phase-earnings .controls small{margin-top:10px;text-align:center}
+.cash-button{width:100%;margin-top:12px;font-size:14px}
+.controls>.statline:last-child{margin-top:14px;padding-bottom:0}
+.earnings-list{display:none}
+@media(max-width:960px), (max-height:720px){
+ .earnings-list{display:block;margin-bottom:10px}
+ .earnings-list .statline{padding:8px 0}
+ .phase-earnings .street .take{display:none}
+ .phase-earnings .controls{order:-1}
+}
 .seat .dot{box-shadow:none;width:9px;height:9px}
 .space{z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:0;min-width:0;text-align:center;padding:6px 3px;border-radius:6px;background:#15312d;border:1px solid #617970;color:#ecf0df;font-size:13px;font-weight:bold;line-height:1.14;box-shadow:0 3px 6px #06171570}
 .shop:before{content:'';position:absolute;top:0;left:0;right:0;height:4px;background:var(--seat);border-radius:5px 5px 0 0}
@@ -185,14 +199,10 @@ header{min-height:64px;margin-bottom:14px}
 .route-list li:last-child{font-weight:bold}
 .route-list li:last-child small{color:var(--gold)}
 .latest{font-size:14px;line-height:1.35;padding:2px 10px 2px 13px;border-left:2px solid var(--edge);color:var(--muted);overflow-wrap:anywhere}
-.bank{padding:16px}
-.bank .sectionhead h2{font-size:23px}
 table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
 th,td{padding:9px 0;border-top:1px solid var(--edge)}
 th{font-size:10px;letter-spacing:0}
 td+td,th+th{text-align:right}
-.bank td+td{font-family:var(--mono);font-size:13px;white-space:nowrap}
-.bank td:first-child{overflow-wrap:anywhere;max-width:120px}
 .journal{padding:15px 20px}
 summary{cursor:pointer;color:var(--muted);font-weight:bold}
 .journal p{font-size:14px;margin:12px 0 0}
@@ -226,8 +236,7 @@ dialog table td:last-child,.audit-table td:last-child{font-family:var(--mono);wh
  .brand-group .build-number{font-size:11px}
  .game{display:flex;flex-direction:column;gap:18px}
  .side{display:contents}
- .controls,.street,.bank,.journal{width:100%}
- .bank{order:2}
+ .controls,.street,.journal{width:100%}
  .journal{order:3}
  .lobby{grid-template-columns:1fr;max-width:520px;margin-top:14px}
  .poster{height:clamp(130px,25vh,230px);background-position:center 43%;border-bottom:1px solid #516960;border-right:none}
@@ -265,7 +274,6 @@ dialog table td:last-child,.audit-table td:last-child{font-family:var(--mono);wh
  .dot{width:8px;height:8px}
  .sectionhead h2{font-size:22px}
  .sectionhead>span{font-size:10px;max-width:52%}
- .bank td+td{font-size:12px}
  .setup{padding:16px}
  .setup .kicker{letter-spacing:.04em}
  .kicker b{width:16px}
@@ -295,7 +303,7 @@ dialog table td:last-child,.audit-table td:last-child{font-family:var(--mono);wh
 @media(max-width:960px){
  .game{display:flex;flex-direction:column;gap:12px}
  .side{display:contents}
- .controls,.street,.bank,.journal,.latest{width:100%}
+ .controls,.street,.journal,.latest{width:100%}
  .street{order:0}
  .mobile-turn{display:flex;gap:8px;align-items:center;min-height:32px;margin-bottom:7px;font-size:14px;color:var(--muted)}
  .mobile-turn .who{font-weight:bold;color:var(--paper);margin-right:auto}
@@ -320,7 +328,6 @@ dialog table td:last-child,.audit-table td:last-child{font-family:var(--mono);wh
  .phase-market .controls .actions{margin-top:8px}
  .controls{order:1}
  .latest{order:2}
- .bank{order:3}
  .journal{order:4}
  .controls{padding:14px}
  .controls .kicker{margin:0 0 4px}
