@@ -148,7 +148,7 @@ test('a retained cop can stay on a card or leave it open to a visitor',()=>{
 });
 test('passing uses only the selected cop, keeps its location and costs nothing',()=>{
   for(const n of [4,5]){
-    const s=start(n);initial(s);passAll(s);
+    const s=start(n);s.players[0].ready[1]=true;initial(s);passAll(s);
     const p=s.players[0],id=s.players[2].row[0];
     p.cops[1]=id;delete p.offDuty;
     const from=p.cops.slice();
@@ -214,7 +214,7 @@ test('moving a retained guard away leaves the business exposed to a queued visit
   G.offer(s,0);G.decide(s,true);assert.equal(s.cards[id],undefined);
 });
 test('a shared visit has one auditor and closure returns every cop home',()=>{
-  const s=start();initial(s,[0,3]);passAll(s);const id=s.players[2].row[0];
+  const s=start();s.players[0].ready[1]=true;initial(s,[0,3]);passAll(s);const id=s.players[2].row[0];
   G.move(s,0,id);G.move(s,0,id);G.passMove(s,0);G.passMove(s,0);G.move(s,1,id);
   assert.equal(s.visits.length,1);assert.equal(s.visits[0].auditor,0);
   assert.equal(G.occupants(s,id).length,3);assert.equal(s.players[0].paid,0);
@@ -279,8 +279,8 @@ test('both neighbours are one step away regardless of the cash left after buying
     G.move(s,0,id);
     assert.equal(p.cash,6);assert.equal(p.cops[0],id);assert.equal(G.guarded(s,id),true);
     idle(s);assert.equal(s.phase,'cleanup');assert.equal(p.cash,24);
-    G.upkeep(s,[true,true]);assert.equal(p.cash,6);assert.equal(p.last.paid,18);
-    finishCleanup(s);assert.equal(p.last.profit,-12);assert.equal(s.reports[0][0].band,'Loss');
+    G.upkeep(s,[true,true]);assert.equal(p.cash,12);assert.equal(p.last.paid,12);
+    finishCleanup(s);assert.equal(p.last.profit,-6);assert.equal(s.reports[0][0].band,'Loss');
   }
 });
 test('audit money arrives before cleanup and can pay for the next patrol',()=>{
@@ -288,7 +288,7 @@ test('audit money arrives before cleanup and can pay for the next patrol',()=>{
   G.move(s,0,s.players[2].row[0]);idle(s);
   assert.throws(()=>G.upkeep(s,[true,true]));G.offer(s,0);G.decide(s,true);
   assert.equal(p.cash,0);G.next(s);assert.equal(p.cash,33);
-  G.upkeep(s,[true,true]);assert.equal(p.cash,15);assert.equal(p.last.profit,15);
+  G.upkeep(s,[true,true]);assert.equal(p.cash,21);assert.equal(p.last.profit,21);
   finishCleanup(s);G.advance(s);for(const counts of [[0,3],[3],[0,3],[0,3]])G.setBooks(s,counts);passAll(s);
   assert.equal(G.onDuty(p,0),true);assert.equal(G.onDuty(p,1),true);
 });
@@ -296,17 +296,52 @@ test('upkeep cannot overdraw or be repeated after a reload, and only retained co
   let s=start();initial(s);const p=s.players[0],id=p.row[0];p.cash=3;passAll(s);
   G.move(s,0,id);idle(s);assert.equal(p.cash,9);
   assert.throws(()=>G.upkeep(s,[true,true]),/Not enough/);assert.equal(s.turn,0);assert.equal(p.cash,9);
-  G.upkeep(s,[false,true]);assert.equal(p.cash,0);
-  s=JSON.parse(JSON.stringify(s));finishCleanup(s);assert.equal(s.players[0].cash,0);
+  G.upkeep(s,[false,true]);assert.equal(p.cash,3);
+  s=JSON.parse(JSON.stringify(s));finishCleanup(s);assert.equal(s.players[0].cash,3);
   assert.throws(()=>G.upkeep(s,[true,true]));G.advance(s);initial(s);passAll(s);
-  for(let i=0;i<3;i++)G.passMove(s,0);
   assert.equal(G.actor(s),0);assert.equal(s.players[0].cops[0],'j0');
-  assert.equal(G.reachable(s,0)[id],1);assert.equal(G.targets(s,0)[id],undefined);
-  assert.throws(()=>G.move(s,0,id),/off duty/);assert.equal(G.guarded(s,id),false);
-  assert.equal(G.targets(s,0).j0,0);G.move(s,0,'j0');
-  for(let i=0;i<3;i++)G.passMove(s,1);
+  assert.deepEqual(G.reachable(s,0),{});assert.deepEqual(G.targets(s,0),{});
+  assert.throws(()=>G.move(s,0,id),/out of reach/);assert.equal(G.guarded(s,id),false);
+  assert.throws(()=>G.passMove(s,0));assert.throws(()=>G.move(s,0,'j0'));
   assert.equal(G.targets(s,1)[id],1);G.move(s,1,id);assert.equal(G.guarded(s,id),true);
-  assert.equal(s.players[0].paid,0);
+  assert.equal(s.players[0].paid,0);assert.equal(s.phase,'cleanup');
+});
+test('each pay cube rises independently, and a snitch leaves the slot empty for a full week',()=>{
+  for(const n of [4,5]){
+    let s=start(n,6),p=s.players[0];
+    assert.deepEqual(p.ready,[true,false]);assert.deepEqual(p.quotes,[6,6]);
+    assert.deepEqual(G.occupants(s,'j0'),[{i:0,n:0}]);
+    initial(s);passAll(s);idle(s);assert.equal(p.cash,24);
+    G.upkeep(s,[true,false]);finishCleanup(s);G.advance(s);
+    assert.deepEqual(p.quotes,[9,6]);initial(s);passAll(s);idle(s);
+    while(G.actor(s)!==0)G.upkeep(s,[false,false]);
+    assert.equal(G.upkeepCost(p,[true,true]),15);
+    G.upkeep(s,[true,true]);finishCleanup(s);G.advance(s);
+    assert.deepEqual(p.quotes,[12,9]);assert.deepEqual(p.ready,[true,true]);
+    initial(s);passAll(s);idle(s);while(G.actor(s)!==0)G.upkeep(s,[false,false]);
+    G.upkeep(s,[false,true]);finishCleanup(s);
+    s=JSON.parse(JSON.stringify(s));G.resume(s);G.advance(s);p=s.players[0];
+    assert.deepEqual(p.out,[true,false]);assert.deepEqual(p.ready,[false,true]);
+    assert.deepEqual(G.occupants(s,'j0'),[{i:0,n:1}]);
+    initial(s);passAll(s);assert.equal(G.actor(s),0);assert.deepEqual(G.targets(s,0),{});
+    G.passMove(s,1);assert.equal(s.phase,'cleanup');assert.deepEqual(p.out,[false,false]);
+    assert.deepEqual(p.quotes,[6,12]);while(G.actor(s)!==0)G.upkeep(s,[false,false]);
+    G.upkeep(s,[true,false]);finishCleanup(s);G.advance(s);
+    assert.deepEqual(p.ready,[true,false]);assert.deepEqual(p.quotes,[9,6]);
+    assert.equal(p.cops[0],'j0');
+  }
+});
+test('a week with no cops goes straight to cleanup and a vacant slot can be filled again',()=>{
+  const s=start();initial(s);passAll(s);idle(s);finishCleanup(s);G.advance(s);
+  initial(s);passAll(s);assert.equal(s.phase,'cleanup');assert.equal(s.players[0].cash,30);
+  G.upkeep(s,[true,true]);finishCleanup(s);G.advance(s);
+  assert.deepEqual(s.players[1].quotes,[9,9]);assert.deepEqual(s.players[1].ready,[true,true]);
+});
+test('an old save keeps both paid posts and starts both on the new base price',()=>{
+  const s=start();initial(s);passAll(s);
+  for(const p of s.players){p.ready=[true,true];delete p.quotes;delete p.out;}
+  G.resume(s);assert.deepEqual(s.players[0].quotes,[6,6]);assert.deepEqual(s.players[0].ready,[true,true]);
+  assert.equal(G.upkeepCost(s.players[0],[true,true]),12);
 });
 test('zero upkeep is available with a negative balance and there is no payment after the last week',()=>{
   const s=start(4,2);initial(s);s.players[0].cash=-8;passAll(s);idle(s);

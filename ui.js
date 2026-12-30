@@ -1,6 +1,6 @@
 (() => {
   const G=Game, app=document.getElementById('app');
-  const BUILD=8;
+  const BUILD=9;
   const buildLabel='<span class="build-number">Build '+BUILD+'</span>';
   const colors=['#f3bc43','#67c8c0','#eb836f','#99b5ef','#c6a1de'];
   const defaultNames=['Player 1','Player 2','Player 3','Player 4','Player 5'];
@@ -45,7 +45,7 @@
     recent=s?.log.slice(before)||[];
     if(s && s.phase==='move'){
       const p=player(G.actor(s));
-      cop=p.spent[0]?1:p.spent[1]?0:G.onDuty(p,0)?0:1;
+      cop=p.cops.findIndex((_,n)=>G.onDuty(p,n)&&!p.spent[n]);
     }
     save();render();window.scrollTo(0,0);
   }
@@ -96,16 +96,15 @@
   function space(id,d,pt,route) {
     const j=G.isJunction(id), card=s.cards[id], loc=G.occupants(s,id);
     const available=d && d[id]!==undefined;
-    const short=available&&!G.canStop(player(G.actor(s)),cop,id);
     const step=route.indexOf(id), active=s.phase==='move'&&player(G.actor(s)).cops[cop]===id;
     const visiting=['claim','decision','result'].includes(s.phase)&&G.current(s).id===id;
     const classes='space '+(pt.w<66?'narrow ':'')+(j?'junction':'shop')+(available?' reachable':'')+(target===id||visiting?' selected':'')+
-      (active?' origin':'')+(step>0?' on-route':'')+(loc.length>3?' busy':'')+(short?' off-stop':'');
+      (active?' origin':'')+(step>0?' on-route':'')+(loc.length>3?' busy':'');
     const revealed=s.phase==='result'&&s.results.at(-1)?.id===id&&s.results.at(-1).cubes!==null;
     const members=loc.map(x=>badge(x.i,x.n)).join('');
     const guard=!j&&G.guarded(s,id);
     const label=placeName(id)+(j?' · Free':' · '+name(pt.owner))+(available?' · '+(d[id]===0?'Stay':d[id]+(d[id]===1?' space':' spaces')):'')+
-      (short?' · Preview only, cop off duty':'')+(guard?' · Guarded':'')+
+      (guard?' · Guarded':'')+
       (loc.length?' · '+loc.map(x=>name(x.i)+' Cop '+(x.n+1)+(player(x.i).offDuty?.[x.n]?' (off duty)':'')).join(', '):'');
     const inner=j?'<span class="junction-name">'+(pt.w<66?'Jct.':'Junction')+'</span>':
       '<span class="shopname">'+esc(card.name)+'</span>'+(revealed?cubeRow(s.results.at(-1).cubes):'');
@@ -122,7 +121,7 @@
   function boardContent(layout) {
     const moving=s.phase==='move', i=G.actor(s), d=moving?G.reachable(s,cop):null;
     const path=moving&&target?G.routes(s,player(i).cops[cop])[target]:[];
-    const {points,roads,seats,gaps}=layout;
+    const {points,roads,seats,gaps,tracks}=layout;
     const draw=(link,kind)=>{
       const parts=link.bends||[points[link.a],points[link.b]];
       return parts.slice(1).map((pt,k)=>road(parts[k],pt,kind+(k?' continuation':''))).join('');
@@ -134,9 +133,11 @@
     }).join('');
     const ownerLabels=seats.map((pt,k)=>'<div class="seat '+((moving||s.phase==='market')&&k===i?'active':'')+
       '" style="'+position(pt)+'width:'+pt.w+'px;--seat:'+colors[k]+'">'+who(k)+'</div>').join('');
+    const morePay=s.round+(s.phase==='report'?1:0)<s.rounds;
+    const pay=morePay?tracks.map((pt,k)=>payTrack(k,pt)).join(''):'';
     const spots=s.players.map(p=>p.row.map(id=>space(id,d,points[id],path)).join('')).join('');
     const insert=s.phase==='market'&&choice?gaps[i].map((pt,k)=>'<button type="button" aria-label="Insert '+(k===player(i).row.length?'at end':'before '+placeName(player(i).row[k]))+'" class="gap '+(slot===k?'picked':'')+'" data-act="gap" data-val="'+k+'" style="'+position(pt)+'">+</button>').join(''):'';
-    return lines+trail+ownerLabels+spots+insert;
+    return lines+trail+ownerLabels+pay+spots+insert;
   }
   function drawBoard() {
     const viewport=app.querySelector?.('.board-view');
@@ -164,15 +165,15 @@
     const layout=Board.layout(s,app.querySelector?.('.board-view')?.clientWidth || 900,enlarged);
     const i=G.actor(s), p=player(i);
     const mobile=moving?'<div class="mobile-turn">'+who(i)+'<span>Cop '+(cop+1)+'</span>'+
-      (!p.spent[1-cop]?btn('Switch cop','cop','switch',1-cop):'')+'</div>':
+      (G.onDuty(p,1-cop)&&!p.spent[1-cop]?btn('Switch cop','cop','switch',1-cop):'')+'</div>':
       s.phase==='market'?'<div class="mobile-turn">'+who(i)+'<span>'+(choice?'Choose a +':'Choose a business')+'</span></div>':'';
     return '<section class="street"><div class="sectionhead"><h2>Main Street</h2>'+
       '<div class="map-key"><span class="main-key">Street</span><span class="cross-key">Cross street</span></div>'+
       btn(enlarged?'Fit table':'Enlarge','zoom','zoom')+'</div>'+
-      mobile+(moving&&!G.onDuty(p,cop)?'<div class="duty-notice" role="status">Cop '+(cop+1)+' is off duty. Move to a junction or pass.</div>':'')+
+      mobile+
       '<div class="board-view"><div class="tabletop" aria-label="Main Street, around the table">'+
       boardContent(layout)+'</div></div>'+
-      (moving?'<div class="map-note">Each road links two stops in one step. Only the last stop counts.</div>':'')+'</section>';
+      (moving?'<div class="map-note">Each road is one step. Only the last stop counts.'+(s.round<s.rounds?' Numbered cubes show pay due at cleanup.':'')+'</div>':'')+'</section>';
   }
   function bank(){
     const data=report();
@@ -182,7 +183,7 @@
   }
   function turnPanel(){
     const i=G.actor(s), p=player(i);
-    const title='<div class="kicker">'+(s.phase==='market'?'Market':'Patrol · Turn '+(s.turn<s.players.length?1:2)+' of 2')+'</div><h2>'+who(i)+'</h2>';
+    const title='<div class="kicker">'+(s.phase==='market'?'Market':p.ready?.every(Boolean)?'Patrol · Turn '+(s.turn<s.players.length?1:2)+' of 2':'Patrol · One cop')+'</div><h2>'+who(i)+'</h2>';
     if(s.phase==='market') {
       const affordable=p.cash>=G.OPEN_COST;
       const choices=s.market.map(c=>btn(esc(c.name),'buy','market-card '+(choice===c.id?'picked':''),c.id,!affordable)).join('');
@@ -195,15 +196,15 @@
       return title+'<p>Place your new business using a + in your row.</p>'+shelf+'<div class="placement">'+label+'</div>'+
       '<div class="actions">'+btn('Cancel','cancel')+btn('Place · '+price,'place','primary stretch','',slot===null)+'</div>';
     }
-    const choices=p.cops.map((loc,n)=>btn(badge(i,n)+' Cop '+(n+1)+(G.onDuty(p,n)?'':' · Off duty'),'cop',cop===n?'picked':'',n,p.spent[n])).join('');
+    const choices=p.cops.map((loc,n)=>G.onDuty(p,n)?btn(badge(i,n)+' Cop '+(n+1),'cop',cop===n?'picked':'',n,p.spent[n]):'').join('');
     const from=p.cops[cop];
     const start='<div class="start-place"><span>At</span> '+placeName(from)+'</div>';
     let info=start+'<p>Tap a stop up to 3 steps away to preview the route. Cops can share a space.</p>'+
-      '<div class="costs"><span>Cop '+(cop+1)+'</span><strong>'+(G.onDuty(p,cop)?'On duty':'Off duty')+'</strong><span>Movement</span><strong>Free</strong></div>';
+      '<div class="costs"><span>Cop '+(cop+1)+'</span><strong>On duty</strong><span>Movement</span><strong>Free</strong></div>';
     const hold=G.canHold(s,i,cop);
     let actions=btn(hold?'Stay &amp; guard':'Pass movement','pass-move','stretch');
     if(target) {
-      const j=G.isJunction(target), card=s.cards[target], stay=target===from, short=!G.canStop(p,cop,target);
+      const j=G.isJunction(target), card=s.cards[target], stay=target===from;
       const path=G.routes(s,from)[target];
       const role=G.duty(s,i,target);
       const action={wait:'Wait',guard:'Guard',visit:'Visit',join:'Join',blocked:'Join'}[role];
@@ -214,14 +215,12 @@
         join:()=>name(s.visits.find(v=>v.id===target).auditor)+' leads this visit. You won’t get a second audit.',
         blocked:'The owner’s guard blocks the audit.'
       }[role];
-      const outcome=short?'Off-duty cops can’t guard or audit. Choose a junction or pass.':
-        typeof description==='function'?description():description;
+      const outcome=typeof description==='function'?description():description;
       const steps=path.map((id,k)=>'<li><b>'+(k||'•')+'</b><span>'+placeName(id)+'</span>'+
-        '<small>'+(k===path.length-1?(short?'Off duty':action):k?'Pass':'Start')+'</small></li>').join('');
+        '<small>'+(k===path.length-1?action:k?'Pass':'Start')+'</small></li>').join('');
       info='<ol class="route-list">'+steps+'</ol><p>'+outcome+'</p>';
-      const confirm=short?'Off duty':stay?'Stay · '+(j?'Free':action):action+' · Free';
-      actions=btn('Clear','clear-route')+btn(confirm,'move','primary stretch','',short);
-      if(short)actions+=btn('Pass movement','pass-move','stretch');
+      const confirm=stay?'Stay · '+(j?'Free':action):action+' · Free';
+      actions=btn('Clear','clear-route')+btn(confirm,'move','primary stretch');
     }
     return title+'<div class="modes">'+choices+'</div>'+info+
       '<div class="actions move-actions">'+actions+'</div>'+
@@ -263,7 +262,7 @@
       (r.fine?line('Fine paid to bank',signed(-r.fine)):r.transfer?line('Compensation from auditor',signed(r.transfer)):'')+
       line('Owner keeps',money(income+r.transfer-(r.fine??0))):line('Offer paid by owner',money(r.offer));
     // Older saves recorded the audit result net of the patrol fee.
-    const payout=r.payout??(r.auditorNet+G.FEE);
+    const payout=r.payout??(r.auditorNet+9);
     const auditor=line(open?(r.outcome==='clean'?'Auditor pays owner':'Auditor earns from bank'):'Auditor receives',signed(payout));
     return title+'<div class="reveal">'+(open?cubeRow(r.cubes):'<span class="shutter"></span>')+'<h3>'+status+'</h3></div>'+
       owner+auditor+
@@ -272,22 +271,44 @@
   function journal(){
     return s.log.length?'<details class="journal"><summary>Week '+s.round+' activity</summary>'+s.log.map(x=>'<p>'+esc(x)+'</p>').join('')+'</details>':'';
   }
+  function payTrack(i,pt=null){
+    const p=player(i), preview=pt&&s.phase==='report';
+    const rates=p.cops.map((_,n)=>p.out?.[n]?0:G.quote(p,n));
+    const cap=Math.max(G.FEE+G.RAISE*(s.rounds-2),...rates);
+    const steps=[0];
+    for(let rate=G.FEE;rate<=cap;rate+=G.RAISE)steps.push(rate);
+    const vertical=!pt||pt.vertical;
+    if(vertical)steps.reverse();
+    const label=name(i)+' · '+(preview?'Next cleanup':'Cleanup')+' pay: '+rates.map((rate,n)=>
+      'Cop '+(n+1)+' '+(rate?money(rate)+(G.onDuty(p,n)?'':' to hire'):'out for one week')).join(', ');
+    const cells=steps.map(rate=>'<div class="pay-step"><span>'+(rate?money(rate):'Out')+'</span>'+
+      rates.map((v,n)=>'<span class="pay-lane">'+(rate===v?'<b class="pay-cube'+(!G.onDuty(p,n)&&rate?' vacant':'')+'">'+(n+1)+'</b>':'')+'</span>').join('')+'</div>').join('');
+    const style=(pt?position(pt):'')+'--seat:'+colors[i];
+    return '<div class="pay-track '+(pt?'street-pay':'private-pay')+(vertical?' vertical':'')+'" style="'+style+'" role="img" aria-label="'+label+'" title="'+label+'">'+cells+'</div>';
+  }
   function cleanup(){
     const i=G.actor(s),p=player(i);
     const title='<div class="kicker">Cleanup · Week '+s.round+'</div><h2>'+who(i)+'</h2>';
     if(!opened)return '<div class="private">'+title+
       '<p>'+(mode==='table'?'Pass the device to '+name(i)+'. Everyone else, look away. ':'')+
-      'Income and audits are settled. Choose which cops to keep on duty next week.</p>'+btn('Review upkeep','open-upkeep','primary stretch')+'</div>';
-    const cost=draft.filter(Boolean).length*G.FEE;
-    const choices=p.cops.map((loc,n)=>'<div class="upkeep-row"><div><strong>Cop '+(n+1)+'</strong><small>'+placeName(loc)+
-      (!draft[n]&&!G.isJunction(loc)?' → Your junction next week':'')+'</small></div>'+
-      '<button type="button" class="'+(draft[n]?'picked':'')+'" aria-label="Cop '+(n+1)+' · '+(draft[n]?'On duty':'Off duty')+'" aria-pressed="'+draft[n]+'" data-act="retain" data-val="'+n+'" '+(!draft[n]&&cost+G.FEE>p.cash?'disabled':'')+'>'+
-      (draft[n]?'On duty':'Off duty')+'</button></div>').join('');
-    return '<div class="private">'+title+'<p>Tap a cop to put them on duty for week '+(s.round+1)+'. '+money(G.FEE)+' each. Off-duty cops can only move to a junction or pass.</p>'+
-      '<div class="statline"><span>Cash after payouts</span><strong>'+money(p.cash)+'</strong></div>'+choices+
+      'Income and audits are settled. Choose who works next week.</p>'+btn('Review upkeep','open-upkeep','primary stretch')+'</div>';
+    const cost=G.upkeepCost(p,draft);
+    const choices=p.cops.map((loc,n)=>{
+      const active=G.onDuty(p,n), price=G.quote(p,n), selected=draft[n];
+      const label=(active?'Keep':'Hire')+' · '+money(price);
+      const final=s.round+1===s.rounds;
+      const note=selected?(active?placeName(loc):'Starts at your junction')+(final?' · Final week':' · Next: '+money(price+G.RAISE)):
+        active?'Snitch: out for week '+(s.round+1)+'.'+(final?'':' Then hire for $6.'):'Leave vacant';
+      return '<div class="upkeep-row"><div><strong>Cop '+(n+1)+'</strong><small>'+note+'</small></div>'+
+        '<button type="button" class="'+(selected?'picked':'')+'" aria-label="Cop '+(n+1)+' · '+label+'" aria-pressed="'+selected+'" data-act="retain" data-val="'+n+'" '+(!selected&&cost+price>p.cash?'disabled':'')+'>'+
+        label+'</button></div>';
+    }).join('');
+    return '<div class="private">'+title+'<p>Choose who to pay for week '+(s.round+1)+'. '+(s.round+1===s.rounds?'No more upkeep after this payment.':'Each cop asks for $3 more next time. Skip a working cop to snitch on them.')+'</p>'+
+      '<div class="statline"><span>Cash after payouts</span><strong>'+money(p.cash)+'</strong></div>'+
+      '<div class="pay-panel">'+payTrack(i)+'<div>'+choices+'</div></div>'+
       '<div class="statline"><span>Upkeep</span><strong>'+money(cost)+'</strong></div>'+
       '<div class="statline"><span>Cash remaining</span><strong>'+money(p.cash-cost)+'</strong></div>'+
-      '<div class="actions">'+btn('Hide','hide')+btn(cost?'Pay '+money(cost):'Keep both off duty','pay-upkeep','primary stretch')+'</div></div>';
+      '<div class="actions">'+btn('Hide','hide')+btn(cost?'Pay '+money(cost):'No cops next week','pay-upkeep','primary stretch')+'</div></div>';
   }
   function result(){
     const order=s.players.map((p,i)=>({i,cash:p.cash})).sort((x,y)=>y.cash-x.cash);

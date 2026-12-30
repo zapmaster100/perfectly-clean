@@ -85,3 +85,27 @@ test('cross streets leave the junction without running under a neighbouring card
     }
   }
 });
+test('two-lane pay tracks stay inside the table and clear of labels and stops',()=>{
+  for(const n of [4,5]){
+    const s=table(n);
+    for(const length of [3,4,6,11])for(const shift of [0,1,2]){
+      for(const [i,p] of s.players.entries()){
+        p.row=Array.from({length},(_,k)=>'b'+i+'-'+k);
+        p.row[shift===0?0:shift===1?length>>1:length-1]='j'+i;
+      }
+      for(const width of [320,360,390,520,560,720,890,1110]){
+        const {points,seats,tracks,height,width:w,small}=Board.layout(s,width);
+        assert.equal(tracks.length,n);
+        // Eight-week game: seven price steps and an Out space, plus borders.
+        const boxes=tracks.map(t=>({...t,w:t.vertical?(small?50:60):(small?145:185),h:t.vertical?(small?113:137):(small?41:50)}));
+        const labels=seats.map(t=>({...t,h:small?21:28}));
+        for(const [i,a] of boxes.entries()){
+          assert.ok(a.x-a.w/2>=0 && a.x+a.w/2<=w && a.y-a.h/2>=0 && a.y+a.h/2<=height);
+          for(const b of [...Object.values(points),...labels,...boxes.slice(i+1)]){
+            assert.ok(Math.abs(a.x-b.x)>=(a.w+b.w)/2||Math.abs(a.y-b.y)>=(a.h+b.h)/2,JSON.stringify({width,a,b}));
+          }
+        }
+      }
+    }
+  }
+});

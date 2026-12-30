@@ -31,7 +31,7 @@ const Bots = (() => {
   }
   function move(s, random=Math.random) {
     const i=G.actor(s),p=s.players[i], n=p.spent[0]?1:p.spent[1]?0:!G.onDuty(p,0)?1:!G.onDuty(p,1)?0:random()<.5?0:1;
-    if(!G.onDuty(p,n)) return G.passMove(s,n);
+
     const choices=Object.entries(G.targets(s,n)).filter(([id])=>{
       const role=G.duty(s,i,id);
       return role!=='blocked' && role!=='join' && !(role==='guard' && G.guarded(s,id));
@@ -74,10 +74,18 @@ const Bots = (() => {
       const card=s.cards[id];
       return sum+(card.owner===i? (3-card.cubes)*.5 : G.businesses(s.players[card.owner]).length>2 ? 1 : .25);
     },0));
-    const ready=[false,false], first=scores[1]>scores[0]?1:0;
-    const reserve=s.round+1<s.rounds?G.OPEN_COST:0;
-    if(p.cash>=G.FEE && scores[first]>=2 && (p.cash>=reserve+G.FEE||s.round+1===s.rounds)) ready[first]=true;
-    if(ready[first]&&p.cash>=reserve+G.FEE*2&&scores[1-first]>=4) ready[1-first]=true;
+    const ready=[false,false], final=s.round+1===s.rounds;
+    const reserve=final?0:G.OPEN_COST;
+    // Prefer useful posts at a lower price. Stagger replacements rather than
+    // letting both cops become expensive and lose both for a week.
+    const order=[0,1].sort((a,b)=>(scores[b]-G.quote(p,b)/3)-(scores[a]-G.quote(p,a)/3));
+    for(const n of order){
+      const price=G.quote(p,n), second=ready.some(Boolean);
+      if(p.cash-reserve<G.upkeepCost(p,ready)+price)continue;
+      if(scores[n]<(second?4:2))continue;
+      if(!final && (price>=12 || (second&&price>=9)))continue;
+      ready[n]=true;
+    }
     G.upkeep(s,ready);
   }
   function act(s, random=Math.random) {

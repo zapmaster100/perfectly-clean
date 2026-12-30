@@ -11,13 +11,14 @@ const Board = (() => {
     const small=width<560, pad=small?7:16, split=five?(small?16:32):0;
     const step=Math.min(small?75:117,(width-2*pad-split)/Math.max(north,rows[0].length));
     const cardWidth=step-(small?5:10);
-    const wide=Math.min(width*.23,small?79:111);
+    const rail=small?54:70;
+    const wide=Math.min(width*.23,small?79:111,(width-2*(pad+rail)-60)/2);
     const cardHeight=small?60:76;
     const pitch=cardHeight+(small?10:16);
-    const inset=cardHeight/2+(small?34:45);
+    const inset=cardHeight/2+(small?73:96);
     const margin=inset+cardHeight/2+(small?46:62);
     const height=Math.ceil(Math.max(width*.70,2*margin+Math.max(rows[1].length,rows[left].length)*pitch));
-    const points={}, seats=[];
+    const points={}, seats=[], tracks=[];
     function line(i,x,y,dx,dy,w) {
       const row=rows[i], len=row.length;
       row.forEach((id,k)=>{
@@ -26,8 +27,12 @@ const Board = (() => {
       });
       const vertical=dx===0;
       const yLabel=vertical?y-(len-1)*pitch/2-cardHeight/2-(small?17:21):i===0?height-(small?17:22):small?17:22;
-      seats[i]={x,y:yLabel,w:vertical?wide+10:Math.min(width/2,Math.max(w*len,Math.min(130,width/2)))};
+      const hub=points[G.junction(i)];
+      if(vertical)tracks[i]={x:i===left?pad+rail/2:width-pad-rail/2,y:hub.y,vertical:true};
+      else tracks[i]={x:hub.x,y:i===0?height-(small?52:66):small?52:66,vertical:false};
+      seats[i]={x,y:yLabel,w:vertical?wide:Math.min(width/2,Math.max(w*len,Math.min(130,width/2)))};
     }
+    // Keep the two northern pay tracks apart when both junctions face the split.
     const overall=(north*step+split)/2;
     let next=width/2+overall;
     for(const i of top) {
@@ -35,9 +40,15 @@ const Board = (() => {
       line(i,next-span/2,inset,-step,0,cardWidth);
       next-=span+split;
     }
+    const span=small?144:184;
+    for(const i of top) tracks[i].x=Math.max(span/2+pad,Math.min(width-span/2-pad,tracks[i].x));
+    if(five && tracks[2].x-tracks[3].x<span+5) {
+      tracks[2].x=width/2+span/2+3;tracks[3].x=width/2-span/2-3;
+    }
     line(0,width/2,height-inset,step,0,cardWidth);
-    line(1,width-pad-wide/2,height/2,0,-pitch,wide);
-    line(left,pad+wide/2,height/2,0,pitch,wide);
+    tracks[0].x=Math.max(span/2+pad,Math.min(width-span/2-pad,tracks[0].x));
+    line(1,width-pad-rail-wide/2,height/2,0,-pitch,wide);
+    line(left,pad+rail+wide/2,height/2,0,pitch,wide);
     // Leave the inward face of each junction before turning toward the
     // opposite seat. A straight line can otherwise disappear under a shop.
     function port(id,other) {
@@ -54,7 +65,7 @@ const Board = (() => {
       const exit={...edge};
       exit[outward]+=normal*(reach+(small?5:8));
       const turn={...exit};
-      const limit=pad+wide+(small?12:20);
+      const limit=pad+rail+wide+(small?12:20);
       if(!side) {
         const lane=ends[0]===other?0:8;
         turn.x=Math.min(width-limit-(8-lane),Math.max(limit+lane,turn.x));
@@ -80,7 +91,7 @@ const Board = (() => {
         return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};
       });
     });
-    return {width,height,small,points,seats,roads,gaps};
+    return {width,height,small,points,seats,tracks,roads,gaps};
   }
   return {layout};
 })();

@@ -1,6 +1,6 @@
 // The rules are independent of the browser. Locations are stable IDs, not row indices.
 const Game = (() => {
-  const FEE = 9, OPEN_COST = 12, DAMAGES = 9, ALLOWANCE = 6, REACH = 3;
+  const FEE = 6, RAISE = 3, OPEN_COST = 12, DAMAGES = 9, ALLOWANCE = 6, REACH = 3;
   // Indexed by white cubes. The bank pays rewards and collects fines.
   const AUDIT = [
     {outcome:'closed', payout:18, fine:0},
@@ -43,7 +43,7 @@ const Game = (() => {
       const left = deck.pop(), right = deck.pop();
       for (const card of [left,right]) s.cards[card.id] = {...card, owner:i, cubes:3};
       return {name:name.trim(), cash:18, reserve:0, row:[left.id,junction(i),right.id],
-        cops:[junction(i),junction(i)], ready:[true,true], spent:[false,false], offDuty:[false,false], paid:0, opening:0, pending:0, last:null};
+        cops:[junction(i),junction(i)], ready:[true,false], quotes:[FEE,FEE], out:[false,false], spent:[false,false], offDuty:[false,true], paid:0, opening:0, pending:0, last:null};
     });
     return s;
   }
@@ -75,14 +75,16 @@ const Game = (() => {
   function distances(s, from) {
     return Object.fromEntries(Object.entries(routes(s,from)).map(([id,path])=>[id,path.length-1]));
   }
+  // The report shows the patrol just played, not the new hires.
+  const onBoard=(s,p,n)=>s.phase==='report' && p.worked ? p.worked[n] : onDuty(p,n);
   function occupants(s, id) {
     const out=[];
-    s.players.forEach((p,i)=>p.cops.forEach((pos,n)=>{ if (pos===id) out.push({i,n}); }));
+    s.players.forEach((p,i)=>p.cops.forEach((pos,n)=>{ if (pos===id && onBoard(s,p,n)) out.push({i,n}); }));
     return out;
   }
   function guarded(s, id) {
     const owner=s.players[s.cards[id].owner];
-    return owner.cops.some((pos,n)=>pos===id && owner.spent[n] && !owner.offDuty?.[n]);
+    return owner.cops.some((pos,n)=>pos===id && onBoard(s,owner,n) && owner.spent[n] && !owner.offDuty?.[n]);
   }
   // One paid visitor leads each visit. A paid guard can cancel it in either order.
   function duty(s, i, id) {
@@ -91,23 +93,20 @@ const Game = (() => {
     if (guarded(s,id)) return 'blocked';
     return s.visits.some(v=>v.id===id)?'join':'visit';
   }
-  // Preview distance independently of the cop's duty status.
+  // Only paid cops have a turn. A vacant slot is not a pawn.
   function reachable(s, n) {
     const i=actor(s),p=s.players[i];
-    if (s.phase!=='move' || p.spent[n] || ![0,1].includes(n)) return {};
+    if (s.phase!=='move' || p.spent[n] || ![0,1].includes(n) || !onDuty(p,n)) return {};
     return distances(s,p.cops[n]);
   }
   const onDuty=(p,n)=>p.ready?.[n]!==false;
-  const canStop=(p,n,id)=>isJunction(id)||onDuty(p,n);
+  const quote=(p,n)=>p.quotes?.[n]??FEE;
+  const upkeepCost=(p,ready)=>ready.reduce((sum,keep,n)=>sum+(keep?quote(p,n):0),0);
   const canHold=(s,i,n)=>{
     const p=s.players[i];
     return onDuty(p,n) && s.cards[p.cops[n]]?.owner===i;
   };
-  function targets(s, n) {
-    const p=s.players[actor(s)],d=reachable(s,n);
-    for(const id of Object.keys(d)) if(!canStop(p,n,id)) delete d[id];
-    return d;
-  }
+  const targets=reachable;
   function setBooks(s, counts) {
     check(s.phase==='books');
     const p=s.players[actor(s)], list=businesses(p);
@@ -137,10 +136,21 @@ const Game = (() => {
       p.reserve-=cubes; p.row.splice(at,0,id);
       s.log.push(p.name+' opened '+card.name+'. Cost: $'+OPEN_COST+'.');
     }
-    if (++s.turn===s.players.length) {s.turn=0;s.phase='move';s.market=[];}
+    if (++s.turn===s.players.length) {s.turn=0;s.phase='move';s.market=[];skipUnavailable(s);}
   }
   function finishPatrol(s) {
-    if (++s.turn===2*s.players.length) {
+    s.turn++;
+    skipUnavailable(s);
+  }
+  function skipUnavailable(s) {
+    // Keep both passes in seat order, even when nobody hired a cop.
+    const end=2*s.players.length;
+    while(s.turn<end) {
+      const p=s.players[actor(s)];
+      if(p.cops.some((_,n)=>onDuty(p,n)&&!p.spent[n]))return;
+      s.turn++;
+    }
+    if (s.turn===end) {
       if (s.visits.length) s.phase='claim';
       else settle(s);
     }
@@ -153,6 +163,11 @@ const Game = (() => {
     s.log.push(s.cards[id].name+' · Guard blocked the audit.');
   }
   function resume(s) {
+    // Older games keep their current posts and start the new pay scale at $6.
+    for(const p of s.players) {
+      p.quotes??=[FEE,FEE];
+      p.out??=[false,false];
+    }
     // Build 7 could save a paid guard as off duty after passing. Repair only pending visits.
     if(!['move','claim','decision','result'].includes(s.phase))return;
     const before=current(s);
@@ -165,10 +180,11 @@ const Game = (() => {
     }
     if(s.phase==='decision' && before!==current(s))s.phase='claim';
     if(s.phase==='claim' && !current(s))settle(s);
+    if(s.phase==='move')skipUnavailable(s);
   }
   function passMove(s, n) {
     const i=actor(s),p=s.players[i];
-    check(s.phase==='move' && [0,1].includes(n) && !p.spent[n]);
+    check(s.phase==='move' && [0,1].includes(n) && !p.spent[n] && onDuty(p,n));
     // A paid cop staying on their own business is a guard, even if a visit is queued.
     if(canHold(s,i,n)) return move(s,n,p.cops[n]);
     p.spent[n]=true;
@@ -181,7 +197,6 @@ const Game = (() => {
   function move(s, n, id) {
     const i=actor(s), p=s.players[i], d=reachable(s,n);
     check(d[id]!==undefined, 'That location is out of reach.');
-    check(canStop(p,n,id), 'This cop is off duty. Only junctions are available.');
     const role=duty(s,i,id);
     const from=p.cops[n];
     p.cops[n]=id;p.spent[n]=true;
@@ -235,6 +250,8 @@ const Game = (() => {
     for(const r of s.results) if(r.outcome==='closed' && s.cards[r.id]) closeBusiness(s,r);
     const audited=new Map(s.results.map(r=>[r.id,r]));
     for(const p of s.players){
+      // The missed week is complete. A replacement can now be hired at base pay.
+      p.out=[false,false];
       let gross=0,biggest=0;
       for(const id of businesses(p)){
         const r=audited.get(id), earnings=r?.outcome==='warning'?0:income(s.cards[id].cubes);
@@ -254,8 +271,11 @@ const Game = (() => {
     check(s.phase==='cleanup' && s.round<s.rounds);
     const p=s.players[actor(s)];
     check(Array.isArray(ready) && ready.length===2 && ready.every(v=>typeof v==='boolean'));
-    const cost=ready.filter(Boolean).length*FEE;
+    const cost=upkeepCost(p,ready);
     check(cost<=Math.max(0,p.cash),'Not enough clean cash for that upkeep.');
+    p.worked=p.cops.map((_,n)=>onDuty(p,n));
+    p.out=p.worked.map((worked,n)=>worked&&!ready[n]);
+    p.quotes=ready.map((keep,n)=>keep?quote(p,n)+RAISE:FEE);
     p.ready=ready.slice();
     p.cash-=cost;
     p.paid+=cost;
@@ -274,13 +294,14 @@ const Game = (() => {
     // Keep the report's guard markers for the week just played, then clear unpaid posts.
     for(const [i,p] of s.players.entries()){
       p.cops.forEach((loc,n)=>{
-        if(!onDuty(p,n) && !isJunction(loc)) p.cops[n]=junction(i);
+        if(!onDuty(p,n) || p.worked?.[n]===false) p.cops[n]=junction(i);
       });
+      delete p.worked;
     }
     s.round++;s.lead=(s.lead+1)%s.players.length;s.turn=0;s.phase='books';
   }
-  return {create,actor,businesses,current,cross,places,distances,routes,occupants,reachable,onDuty,canStop,canHold,targets,open,guarded,duty,passMove,
+  return {create,actor,businesses,current,cross,places,distances,routes,occupants,reachable,onDuty,canHold,targets,open,guarded,duty,passMove,
     setBooks,move,offerLimit,offer,decide,next,upkeep,advance,resume,isJunction,junction,income,reportBand,
-    FEE,OPEN_COST,AUDIT,DAMAGES,ALLOWANCE,REACH};
+    quote,upkeepCost,FEE,RAISE,OPEN_COST,AUDIT,DAMAGES,ALLOWANCE,REACH};
 })();
 if (typeof module!=='undefined') module.exports=Game;

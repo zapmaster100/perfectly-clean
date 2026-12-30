@@ -50,7 +50,7 @@ test('pass-and-play keeps the books behind the handoff and reveals only the audi
   for(let i=0;i<4;i++)t.click('pass');
   assert.doesNotMatch(t.read(),/class="cubes"/);
   t.click('target',t.options('target').filter(id=>id.startsWith('b')).at(-1));t.click('move');
-  for(let i=0;i<7;i++) {t.click('target',t.options('target').find(x=>x.startsWith('j')));t.click('move');}
+  for(let i=0;i<3;i++) {t.click('target',t.options('target').find(x=>x.startsWith('j')));t.click('move');}
   t.click('claim');assert.doesNotMatch(t.read(),/class="cubes"/);
   t.click('inspect');assert.match(t.read(),/Perfect books/);
   t.click('next');finishCleanup(t);assert.match(t.read(),/Bank report/);assert.doesNotMatch(t.read(),/class="cubes"/);
@@ -87,7 +87,7 @@ test('the board previews a route without moving a cop before confirmation',()=>{
     assert.doesNotMatch(t.read(),/road trail/);
     t.click('target','j0');
     assert.match(t.read(),/Stay · Free/);
-    t.click('cop','1');
+    assert.deepEqual(t.options('cop'),['0']);t.click('clear-route');
     assert.doesNotMatch(t.read(),/road trail/);
     const shop=t.read().match(/title="[^"]* · 2 spaces[^"]*"[^>]*data-val="(b[0-9]+)"/)[1];
     t.click('target',shop);
@@ -95,20 +95,27 @@ test('the board previews a route without moving a cop before confirmation',()=>{
     assert.match(t.read(),/Visit · Free/);
     assert.match(t.read(),/<small>Pass<\/small>/);
     t.click('move');
-    assert.match(t.read(),/Player 1 · Cop 2 · Player 1’s junction → .* · visited/);
+    assert.match(t.read(),/Player 1 · Cop 1 · Player 1’s junction → .* · visited/);
   }
 });
 test('a pass leaves the second cop available and a visitor can be joined by a guard',()=>{
   const t=build();t.click('mode','table');t.select('count','4');t.click('start');
   for(let i=0;i<4;i++){t.click('open-books');t.click('seal');}
   for(let i=0;i<4;i++)t.click('pass');
+  for(let i=0;i<4;i++)t.click('pass-move');
+  for(let i=0;i<4;i++){
+    t.click('open-upkeep');t.click('retain','0');t.click('retain','1');t.click('pay-upkeep');
+  }
+  t.click('advance');
+  for(let i=0;i<4;i++){t.click('open-books');t.click('seal');}
+  for(let i=0;i<4;i++)t.click('pass');
   t.click('cop','1');t.click('pass-move');assert.match(t.read(),/off-duty/);
   for(let i=0;i<3;i++)t.click('pass-move');
   assert.deepEqual(t.options('cop'),['0']);
-  const shop=t.options('target').filter(id=>id.startsWith('b')).at(-1);
+  const shop=t.read().match(/title="[^"]* · Player 4 · 2 spaces[^"]*"[^>]*data-val="(b[0-9]+)"/)[1];
   t.click('target',shop);t.click('move');
-  for(let i=0;i<2;i++)t.click('pass-move');
-  t.click('target',shop);assert.match(t.read(),/block the pending audit/);t.click('move');
+  t.click('pass-move');
+  t.click('target',shop);assert.match(t.read(),/block the pending audit/);t.click('move');t.click('pass-move');
   assert.match(t.read(),/Cleanup/);finishCleanup(t);assert.match(t.read(),/Bank report/);
 });
 test('staying on your shop blocks a pending audit and the report marks it guarded',()=>{
@@ -120,17 +127,16 @@ test('staying on your shop blocks a pending audit and the report marks it guarde
   books();
   const shop=t.options('target').filter(id=>id.startsWith('b'))[0];
   t.click('target',shop);t.click('move');
-  for(let i=0;i<7;i++)t.click('pass-move');
-  t.click('open-upkeep');assert.match(t.read(),/Your junction next week/);
-  t.click('retain','0');assert.doesNotMatch(t.read(),/Your junction next week/);
+  for(let i=0;i<3;i++)t.click('pass-move');
+  t.click('open-upkeep');assert.match(t.read(),/Snitch: out for week 2/);
+  t.click('retain','0');assert.doesNotMatch(t.read(),/Snitch: out for week 2/);
   t.click('pay-upkeep');
   for(let i=0;i<3;i++){t.click('open-upkeep');t.click('retain','0');t.click('pay-upkeep');}
   t.click('advance');books();
   t.click('target',shop);t.click('move');
   t.click('pass-move');t.click('pass-move');
   assert.match(t.read(),/Stay &amp; guard/);assert.match(t.read(),/Staying blocks the pending audit/);
-  t.click('pass-move');assert.match(t.read(),/guard-mark">Guarded/);
-  for(let i=0;i<4;i++)t.click('pass-move');
+  t.click('pass-move');
   assert.match(t.read(),/Cleanup/);finishCleanup(t);assert.match(t.read(),/Bank report/);
   assert.match(t.read(),/guard-mark">Guarded/);assert.doesNotMatch(t.read(),/Business closed/);
 });
@@ -154,10 +160,10 @@ test('purchase confirmation shows the price and remaining cash, and cancellation
     t.click('clear-route');
   }
   t.click('target',adjacent[0]);t.click('move');
-  for(let i=0;i<7;i++)t.click('pass-move');
+  for(let i=0;i<3;i++)t.click('pass-move');
   t.click('open-upkeep');assert.match(t.read(),/Cash after payouts<\/span><strong>\$24/);
-  t.click('retain','0');t.click('retain','1');assert.match(t.read(),/Pay \$18/);
-  assert.match(t.read(),/Cash remaining<\/span><strong>\$6/);
+  t.click('retain','0');t.click('retain','1');assert.match(t.read(),/Pay \$12/);
+  assert.match(t.read(),/Cash remaining<\/span><strong>\$12/);
   t.click('pay-upkeep');assert.doesNotMatch(t.read(),/Cash remaining/);
 });
 test('an audit previews all payouts, then reveals the correct fine or immediate closure',()=>{
@@ -170,7 +176,7 @@ test('an audit previews all payouts, then reveals the correct fine or immediate 
     for(let i=0;i<4;i++)t.click('pass');
     const shop=t.options('target').filter(id=>id.startsWith('b'))[4];
     t.click('target',shop);t.click('move');
-    for(let i=0;i<7;i++)t.click('pass-move');
+    for(let i=0;i<3;i++)t.click('pass-move');
     t.click('claim');assert.doesNotMatch(t.read(),/class="cubes"/);
     assert.match(t.read(),/<td>2<\/td><td>\$3<\/td><td>\+\$6<\/td>/);
     t.click('inspect');assert.match(t.read(),new RegExp('aria-label="'+n+' white cubes"'));
@@ -185,23 +191,26 @@ test('an audit previews all payouts, then reveals the correct fine or immediate 
     t.click('next');finishCleanup(t);assert.match(t.read(),/Bank report/);assert.doesNotMatch(t.read(),/class="cubes"/);
   }
 });
-test('each player chooses upkeep privately and an unpaid cop can preview but not guard',()=>{
+test('each player chooses upkeep privately and an unpaid cop cannot move or guard',()=>{
   const t=build();t.click('mode','table');t.select('count','4');t.click('start');
   for(let i=0;i<4;i++){t.click('open-books');t.click('seal');}
   for(let i=0;i<4;i++)t.click('pass');
-  for(let i=0;i<8;i++)t.click('pass-move');
+  for(let i=0;i<4;i++)t.click('pass-move');
   for(let i=0;i<4;i++){
     assert.doesNotMatch(t.read(),/Cash after payouts/);
     t.click('open-upkeep');assert.match(t.read(),/Cash after payouts<\/span><strong>\$24/);
-    if(i===1){t.click('retain','1');assert.match(t.read(),/Pay \$9/);}
+    if(i===1){t.click('retain','1');assert.match(t.read(),/Pay \$6/);}
     t.click('pay-upkeep');
   }
   assert.match(t.read(),/Bank report/);t.click('advance');
   for(let i=0;i<4;i++){t.click('open-books');t.click('seal');}
   for(let i=0;i<4;i++)t.click('pass');
-  assert.match(t.read(),/Cop 2<\/button>/);
-  t.click('cop','0');const shop=t.options('target').filter(x=>x.startsWith('b'))[2];
-  t.click('target',shop);assert.match(t.read(),/Off-duty cops/);assert.deepEqual(t.options('move'),[]);
-  t.click('cop','1');t.click('target',shop);assert.match(t.read(),/Guard · Free/);t.click('move');
-  assert.match(t.read(),/guard-mark/);
+  assert.deepEqual(t.options('cop'),['1']);
+  assert.match(t.read(),/Cop 1 out for one week, Cop 2 \$9/);
+  const shop=t.options('target').filter(x=>x.startsWith('b'))[2];
+  t.click('target',shop);assert.match(t.read(),/Guard · Free/);t.click('move');
+  assert.match(t.read(),/Cleanup/);
+  t.click('open-upkeep');
+  assert.match(t.read(),/Hire · \$6/);assert.match(t.read(),/Keep · \$9/);
+  t.click('retain','0');t.click('retain','1');assert.match(t.read(),/Pay \$15/);
 });
