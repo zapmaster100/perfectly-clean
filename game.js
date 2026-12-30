@@ -60,7 +60,7 @@ const Game = (() => {
     });
     return graph;
   }
-  // Only the last stop needs to be affordable. Occupants never block movement.
+  // Occupants never block movement. Only the final stop determines the action.
   function routes(s, from) {
     const graph=places(s), q=[from], paths={[from]:[from]};
     for (const id of q) {
@@ -99,6 +99,10 @@ const Game = (() => {
   }
   const onDuty=(p,n)=>p.ready?.[n]!==false;
   const canStop=(p,n,id)=>isJunction(id)||onDuty(p,n);
+  const canHold=(s,i,n)=>{
+    const p=s.players[i];
+    return onDuty(p,n) && s.cards[p.cops[n]]?.owner===i;
+  };
   function targets(s, n) {
     const p=s.players[actor(s)],d=reachable(s,n);
     for(const id of Object.keys(d)) if(!canStop(p,n,id)) delete d[id];
@@ -137,13 +141,36 @@ const Game = (() => {
   }
   function finishPatrol(s) {
     if (++s.turn===2*s.players.length) {
-      s.phase=s.visits.length ? 'claim' : 'report';
-      if (!s.visits.length) settle(s);
+      if (s.visits.length) s.phase='claim';
+      else settle(s);
     }
   }
+  function blockVisit(s,id) {
+    // Never change an audit that has already been resolved.
+    const pending=s.visits.findIndex((v,k)=>k>=s.results.length && v.id===id);
+    if(pending<0)return;
+    s.visits.splice(pending,1);
+    s.log.push(s.cards[id].name+' · Guard blocked the audit.');
+  }
+  function resume(s) {
+    // Build 7 could save a paid guard as off duty after passing. Repair only pending visits.
+    if(!['move','claim','decision','result'].includes(s.phase))return;
+    const before=current(s);
+    for(const [i,p] of s.players.entries()){
+      p.cops.forEach((loc,n)=>{
+        if(!p.ready?.[n] || !p.spent[n] || !p.offDuty?.[n] || !canHold(s,i,n))return;
+        p.offDuty[n]=false;
+        blockVisit(s,loc);
+      });
+    }
+    if(s.phase==='decision' && before!==current(s))s.phase='claim';
+    if(s.phase==='claim' && !current(s))settle(s);
+  }
   function passMove(s, n) {
-    const p=s.players[actor(s)];
+    const i=actor(s),p=s.players[i];
     check(s.phase==='move' && [0,1].includes(n) && !p.spent[n]);
+    // A paid cop staying on their own business is a guard, even if a visit is queued.
+    if(canHold(s,i,n)) return move(s,n,p.cops[n]);
     p.spent[n]=true;
     // Older saves can resume partway through a patrol.
     p.offDuty??=[false,false];
@@ -164,10 +191,7 @@ const Game = (() => {
       ' · '+action);
     if (!isJunction(id)) {
       if (role==='visit') s.visits.push({auditor:i,n,id,owner:s.cards[id].owner,offer:null});
-      if (role==='guard' && s.visits.some(v=>v.id===id)) {
-        s.visits=s.visits.filter(v=>v.id!==id);
-        s.log.push(s.cards[id].name+' · Guard blocked the audit.');
-      }
+      if (role==='guard') blockVisit(s,id);
     }
     finishPatrol(s);
   }
@@ -247,10 +271,16 @@ const Game = (() => {
   function advance(s) {
     check(s.phase==='report');
     if(s.round===s.rounds) {s.phase='end';return;}
+    // Keep the report's guard markers for the week just played, then clear unpaid posts.
+    for(const [i,p] of s.players.entries()){
+      p.cops.forEach((loc,n)=>{
+        if(!onDuty(p,n) && !isJunction(loc)) p.cops[n]=junction(i);
+      });
+    }
     s.round++;s.lead=(s.lead+1)%s.players.length;s.turn=0;s.phase='books';
   }
-  return {create,actor,businesses,current,cross,places,distances,routes,occupants,reachable,onDuty,canStop,targets,open,guarded,duty,passMove,
-    setBooks,move,offerLimit,offer,decide,next,upkeep,advance,isJunction,junction,income,reportBand,
+  return {create,actor,businesses,current,cross,places,distances,routes,occupants,reachable,onDuty,canStop,canHold,targets,open,guarded,duty,passMove,
+    setBooks,move,offerLimit,offer,decide,next,upkeep,advance,resume,isJunction,junction,income,reportBand,
     FEE,OPEN_COST,AUDIT,DAMAGES,ALLOWANCE,REACH};
 })();
 if (typeof module!=='undefined') module.exports=Game;

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0c2323">
   <title>Perfectly Clean · A game of crooked cops</title>
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
   <main id="app"></main>
@@ -22,12 +22,12 @@
     </tbody></table>
     <h3>Moving cops</h3>
     <p>Choose one unused cop on each of two passes around the table. Pick a gold stop to preview a route of up to three spaces in either direction. Each business and junction is a space. A dashed cross street connects two junctions in one step. Cops can pass through or share any stop.</p>
-    <p><strong>Pass movement</strong> leaves that cop in place for free. Their hollow marker means they’re off duty: no guard or audit. Movement is free. On-duty cops can guard or audit a business. Off-duty cops may only move to a junction or pass.</p>
+    <p>Movement is free. Choose <strong>Stay &amp; guard</strong> to keep an on-duty cop at your business. <strong>Pass movement</strong> elsewhere leaves the cop in place without starting an audit. A hollow marker means the cop is off duty and can only move to a junction or pass.</p>
     <p>One of your active cops on your business blocks all visits there, even if they arrived later. Otherwise, the first visiting cop handles the audit. Other cops can join but don’t get a second audit. If the business closes, all cops there return home.</p>
     <h3>Talk before you look</h3>
     <p>After all moves, each owner claims their books are clean. Negotiate an offer, then decide whether to audit. Walk away to accept the offer, or open the books and refuse it. The bank collects fines and pays the auditor $18, $12 or $6 for zero, one or two cubes. Upkeep is separate from the audit. A clean audit can take your balance below zero.</p>
     <h3>Cleanup and upkeep</h3>
-    <p>Collect income and settle audits first. Then choose zero, one or two cops to put on duty next week for $9 each. You pay once in cleanup, not when a cop moves. Passing next week doesn’t refund upkeep. Skip upkeep after the last week.</p>
+    <p>Collect income and settle audits first. Then choose zero, one or two cops to put on duty next week for $9 each. If you don’t pay a cop stationed at a business, they return to your junction next week. Passing doesn’t refund upkeep. Skip upkeep after the last week.</p>
     <h3>Bank report</h3>
     <p>The public report shows a range for each player’s net profit, including opening costs, upkeep, fines and transfers. The top deposit is the largest single business income after fines, before transfers or fees. Review your exact balance in private. After the final week, reveal all balances. Ties share the win.</p>
   </dialog>
@@ -35,9 +35,9 @@
     <h2 id="reset-title">End this game?</h2><p>The current table and all hidden books will be cleared.</p>
     <div class="actions"><button data-act="close">Cancel</button><button class="primary" data-act="new">End game</button></div>
   </dialog>
-  <script src="game.js?v=7"></script>
-  <script src="bots.js?v=7"></script>
-  <script src="board.js?v=7"></script>
-  <script src="ui.js?v=7"></script>
+  <script src="game.js?v=8"></script>
+  <script src="bots.js?v=8"></script>
+  <script src="board.js?v=8"></script>
+  <script src="ui.js?v=8"></script>
 </body>
 </html>

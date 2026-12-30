@@ -160,12 +160,58 @@ test('passing uses only the selected cop, keeps its location and costs nothing',
     idle(s);assert.equal(s.phase,'claim');
   }
 });
-test('a passed cop on its own business does not block a visit',()=>{
-  const s=start();initial(s);passAll(s);
-  const p=s.players[0],id=p.row[0];p.cops[0]=id;p.cash=0;
-  G.passMove(s,0);assert.equal(G.guarded(s,id),false);
-  G.passMove(s,0);G.move(s,0,id);assert.equal(s.visits.length,1);
-  idle(s);assert.equal(s.phase,'claim');
+test('a retained cop who stays protects a zero-cube business before or after a visitor arrives',()=>{
+  for(const n of [4,5])for(const owner of [0,1]){
+    let s=start(n,2);initial(s,[0,3]);passAll(s);
+    const id=s.players[owner].row[0];
+    while(G.actor(s)!==owner)G.passMove(s,0);
+    G.move(s,0,id);idle(s);finishCleanup(s,[true,false]);G.advance(s);
+    initial(s,[0,3]);passAll(s);
+    // Week two starts with player 1. From there the visitor can reach either shop.
+    if(owner===0)G.move(s,0,id);
+    while(G.actor(s)!==owner)G.passMove(s,0);
+    assert.equal(s.visits.length,owner===0?1:0);
+    s=JSON.parse(JSON.stringify(s));
+    const p=s.players[owner];p.cash=0;
+    G.passMove(s,0);
+    assert.equal(G.guarded(s,id),true);assert.equal(p.cops[0],id);
+    assert.equal(p.offDuty[0],false);assert.equal(p.paid,0);
+    if(owner===1)G.move(s,0,id);
+    assert.equal(s.visits.length,0);
+    idle(s);assert.equal(s.phase,'report');assert.equal(s.results.length,0);
+    assert.equal(s.cards[id].cubes,0);assert.equal(p.cash,15);
+  }
+});
+test('resuming a Build 7 save restores paid guards without undoing completed audits',()=>{
+  const s=start();initial(s,[0,3]);passAll(s);
+  const id=s.players[2].row[0];
+  G.move(s,0,id);G.move(s,0,s.players[3].row[0]);idle(s);
+  G.offer(s,0);
+  const saved=JSON.stringify(s);
+  for(const unpaid of [false,true]){
+    const copy=JSON.parse(saved),p=copy.players[2];
+    p.cops[0]=id;p.offDuty[0]=true;p.ready[0]=!unpaid;
+    G.resume(copy);
+    assert.equal(G.guarded(copy,id),!unpaid);
+    assert.equal(copy.phase,unpaid?'decision':'claim');
+    assert.equal(G.current(copy).owner,unpaid?2:3);
+    assert.equal(copy.results.length,0);assert.equal(copy.cards[id].cubes,0);
+  }
+  const last=JSON.parse(saved);
+  last.visits.pop();last.players[2].cops[0]=id;last.players[2].offDuty[0]=true;
+  G.resume(last);assert.equal(last.phase,'cleanup');assert.equal(last.players[2].cash,33);
+  G.resume(last);assert.equal(last.players[2].cash,33);
+  G.decide(s,true);G.resume(s);
+  assert.equal(s.phase,'result');assert.equal(s.cards[id],undefined);assert.equal(s.results.length,1);
+});
+test('moving a retained guard away leaves the business exposed to a queued visit',()=>{
+  const s=start();initial(s,[0,3]);passAll(s);
+  const id=s.players[0].row[0];
+  G.move(s,0,id);idle(s);finishCleanup(s,[true,false]);G.advance(s);
+  initial(s,[0,3]);passAll(s);G.move(s,0,id);
+  while(G.actor(s)!==0)G.passMove(s,0);
+  G.move(s,0,'j0');idle(s);assert.equal(s.phase,'claim');
+  G.offer(s,0);G.decide(s,true);assert.equal(s.cards[id],undefined);
 });
 test('a shared visit has one auditor and closure returns every cop home',()=>{
   const s=start();initial(s,[0,3]);passAll(s);const id=s.players[2].row[0];
@@ -254,9 +300,10 @@ test('upkeep cannot overdraw or be repeated after a reload, and only retained co
   s=JSON.parse(JSON.stringify(s));finishCleanup(s);assert.equal(s.players[0].cash,0);
   assert.throws(()=>G.upkeep(s,[true,true]));G.advance(s);initial(s);passAll(s);
   for(let i=0;i<3;i++)G.passMove(s,0);
-  assert.equal(G.actor(s),0);assert.equal(G.reachable(s,0)[id],0);assert.equal(G.targets(s,0)[id],undefined);
+  assert.equal(G.actor(s),0);assert.equal(s.players[0].cops[0],'j0');
+  assert.equal(G.reachable(s,0)[id],1);assert.equal(G.targets(s,0)[id],undefined);
   assert.throws(()=>G.move(s,0,id),/off duty/);assert.equal(G.guarded(s,id),false);
-  assert.equal(G.targets(s,0).j0,1);G.move(s,0,'j0');
+  assert.equal(G.targets(s,0).j0,0);G.move(s,0,'j0');
   for(let i=0;i<3;i++)G.passMove(s,1);
   assert.equal(G.targets(s,1)[id],1);G.move(s,1,id);assert.equal(G.guarded(s,id),true);
   assert.equal(s.players[0].paid,0);

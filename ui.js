@@ -1,6 +1,6 @@
 (() => {
   const G=Game, app=document.getElementById('app');
-  const BUILD=7;
+  const BUILD=8;
   const buildLabel='<span class="build-number">Build '+BUILD+'</span>';
   const colors=['#f3bc43','#67c8c0','#eb836f','#99b5ef','#c6a1de'];
   const defaultNames=['Player 1','Player 2','Player 3','Player 4','Player 5'];
@@ -200,7 +200,8 @@
     const start='<div class="start-place"><span>At</span> '+placeName(from)+'</div>';
     let info=start+'<p>Tap a stop up to 3 steps away to preview the route. Cops can share a space.</p>'+
       '<div class="costs"><span>Cop '+(cop+1)+'</span><strong>'+(G.onDuty(p,cop)?'On duty':'Off duty')+'</strong><span>Movement</span><strong>Free</strong></div>';
-    let actions=btn('Pass movement','pass-move','stretch');
+    const hold=G.canHold(s,i,cop);
+    let actions=btn(hold?'Stay &amp; guard':'Pass movement','pass-move','stretch');
     if(target) {
       const j=G.isJunction(target), card=s.cards[target], stay=target===from, short=!G.canStop(p,cop,target);
       const path=G.routes(s,from)[target];
@@ -224,7 +225,9 @@
     }
     return title+'<div class="modes">'+choices+'</div>'+info+
       '<div class="actions move-actions">'+actions+'</div>'+
-      (!target?'<small class="pass-note">Cop '+(cop+1)+' stays put. No guard or audit this turn.</small>':'');
+      (!target?'<small class="pass-note">'+(hold?
+        (s.visits.some(v=>v.id===from)?'Staying blocks the pending audit.':'Staying protects this business from audits.'):
+        'Cop '+(cop+1)+' stays put. No guard or audit this turn.')+'</small>':'');
   }
   function auditTable(){
     const rows=G.AUDIT.map(({outcome,payout,fine},n)=>{
@@ -276,7 +279,8 @@
       '<p>'+(mode==='table'?'Pass the device to '+name(i)+'. Everyone else, look away. ':'')+
       'Income and audits are settled. Choose which cops to keep on duty next week.</p>'+btn('Review upkeep','open-upkeep','primary stretch')+'</div>';
     const cost=draft.filter(Boolean).length*G.FEE;
-    const choices=p.cops.map((loc,n)=>'<div class="upkeep-row"><div><strong>Cop '+(n+1)+'</strong><small>'+placeName(loc)+'</small></div>'+
+    const choices=p.cops.map((loc,n)=>'<div class="upkeep-row"><div><strong>Cop '+(n+1)+'</strong><small>'+placeName(loc)+
+      (!draft[n]&&!G.isJunction(loc)?' → Your junction next week':'')+'</small></div>'+
       '<button type="button" class="'+(draft[n]?'picked':'')+'" aria-label="Cop '+(n+1)+' · '+(draft[n]?'On duty':'Off duty')+'" aria-pressed="'+draft[n]+'" data-act="retain" data-val="'+n+'" '+(!draft[n]&&cost+G.FEE>p.cash?'disabled':'')+'>'+
       (draft[n]?'On duty':'Off duty')+'</button></div>').join('');
     return '<div class="private">'+title+'<p>Tap a cop to put them on duty for week '+(s.round+1)+'. '+money(G.FEE)+' each. Off-duty cops can only move to a junction or pass.</p>'+
@@ -331,7 +335,7 @@
       case 'new':document.querySelector('dialog[open]')?.close();s=null;saved=null;try{localStorage.removeItem(key)}catch{};break;
       case 'mode':mode=val;break;
       case 'start':s=G.create(names.slice(0,count),rounds);break;
-      case 'resume':s=saved.s;mode=saved.mode;break;
+      case 'resume':s=saved.s;mode=saved.mode;G.resume(s);break;
       case 'open-books':
         opened=true;
         draft=G.businesses(player(i)).map(id=>s.cards[id].cubes);

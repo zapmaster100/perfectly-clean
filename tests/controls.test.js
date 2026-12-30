@@ -111,6 +111,29 @@ test('a pass leaves the second cop available and a visitor can be joined by a gu
   t.click('target',shop);assert.match(t.read(),/block the pending audit/);t.click('move');
   assert.match(t.read(),/Cleanup/);finishCleanup(t);assert.match(t.read(),/Bank report/);
 });
+test('staying on your shop blocks a pending audit and the report marks it guarded',()=>{
+  const t=build();t.click('mode','table');t.select('count','4');t.click('start');
+  const books=()=>{
+    for(let i=0;i<4;i++){t.click('open-books');t.click('seal');}
+    for(let i=0;i<4;i++)t.click('pass');
+  };
+  books();
+  const shop=t.options('target').filter(id=>id.startsWith('b'))[0];
+  t.click('target',shop);t.click('move');
+  for(let i=0;i<7;i++)t.click('pass-move');
+  t.click('open-upkeep');assert.match(t.read(),/Your junction next week/);
+  t.click('retain','0');assert.doesNotMatch(t.read(),/Your junction next week/);
+  t.click('pay-upkeep');
+  for(let i=0;i<3;i++){t.click('open-upkeep');t.click('retain','0');t.click('pay-upkeep');}
+  t.click('advance');books();
+  t.click('target',shop);t.click('move');
+  t.click('pass-move');t.click('pass-move');
+  assert.match(t.read(),/Stay &amp; guard/);assert.match(t.read(),/Staying blocks the pending audit/);
+  t.click('pass-move');assert.match(t.read(),/guard-mark">Guarded/);
+  for(let i=0;i<4;i++)t.click('pass-move');
+  assert.match(t.read(),/Cleanup/);finishCleanup(t);assert.match(t.read(),/Bank report/);
+  assert.match(t.read(),/guard-mark">Guarded/);assert.doesNotMatch(t.read(),/Business closed/);
+});
 test('purchase confirmation shows the price and remaining cash, and cancellation is free',()=>{
   const t=build();t.click('mode','table');t.select('count','4');t.click('start');
   for(let i=0;i<4;i++){t.click('open-books');t.click('seal');}
