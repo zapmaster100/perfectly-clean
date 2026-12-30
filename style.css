@@ -68,22 +68,18 @@ header{display:flex;align-items:center;gap:12px;min-height:80px;margin-bottom:23
 .bookrow{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--edge)}
 .bookrow>div{flex:1;overflow-wrap:anywhere}
 .pay-panel{display:grid;grid-template-columns:95px minmax(0,1fr);gap:16px;align-items:center;padding:12px 0}
-.pay-track{--chip:16px;--cell:22px;--amt:26px;display:flex;align-items:stretch;border:1px solid #577369;border-radius:5px;overflow:hidden;background:#0d2523;color:var(--paper);font:12px/1 var(--mono)}
-.street-pay{position:absolute;transform:translate(-50%,-50%);z-index:3;pointer-events:none}
-.pay-step{display:grid;grid-template-rows:var(--chip) var(--chip) 16px;grid-template-columns:var(--cell);align-items:center;justify-items:center}
-.pay-step>span:first-child{grid-row:3;color:var(--muted);letter-spacing:-.5px}
-.pay-step+.pay-step{border-left:1px solid #345048}
+.pay-track{--chip:18px;--amt:30px;display:flex;align-items:stretch;border:1px solid #577369;border-radius:5px;overflow:hidden;background:#0d2523;color:var(--paper);font:13px/1 var(--mono)}
+.street-pay{position:absolute;width:max-content;transform:translate(-50%,-50%);z-index:3;pointer-events:none}
+.pay-step{display:grid;grid-template-rows:var(--chip);grid-template-columns:var(--amt) var(--chip) var(--chip);align-items:center;justify-items:center}
+.pay-step>span:first-child{color:var(--paper);letter-spacing:-.3px}
+.pay-step+.pay-step{border-top:1px solid #345048}
 .pay-lane{display:grid;place-items:center;width:100%;height:100%;background:#ffffff04}
 .pay-lane+.pay-lane{background:#ffffff0c}
 .pay-cube{display:grid;place-items:center;width:calc(var(--chip) - 2px);height:calc(var(--chip) - 2px);border-radius:2px;border:1px solid var(--seat);background:var(--seat);color:#071916;box-shadow:inset -2px -2px 0 #001c2638;font-size:inherit}
 .pay-cube.vacant{background:transparent;color:var(--seat);box-shadow:none}
-.pay-track.vertical{flex-direction:column}
-.pay-track.vertical .pay-step{grid-template-rows:var(--chip);grid-template-columns:var(--amt) var(--chip) var(--chip)}
-.pay-track.vertical .pay-step>span:first-child{grid-row:1}
-.pay-track.vertical .pay-step+.pay-step{border-left:none;border-top:1px solid #345048}
+.pay-track{flex-direction:column}
 .private-pay{--chip:26px;--amt:41px;font-size:15px}
-.compact .street-pay{--chip:13px;--cell:17px;--amt:22px;font-size:10px;letter-spacing:-.5px}
-.compact .street-pay:not(.vertical) .pay-step{grid-template-rows:var(--chip) var(--chip) 13px}
+.compact .street-pay{--chip:14px;--amt:24px;font-size:11px}
 @media(max-width:460px){
  .pay-panel{grid-template-columns:74px minmax(0,1fr);gap:9px}
  .private-pay{--chip:20px;--amt:32px;font-size:13px}
@@ -153,6 +149,14 @@ header{min-height:64px;margin-bottom:14px}
 .busy .badge{width:17px;height:17px;font-size:12px}
 .busy .junction-name{display:none}
 .dist{position:absolute;right:-5px;top:-7px;font:13px/1.55 var(--mono);display:block;min-width:21px;padding:0 4px;background:var(--gold);color:var(--ink);border-radius:11px;box-shadow:0 0 0 2px #132a27}
+.space.closed{border:2px solid var(--seat);background:repeating-linear-gradient(135deg,#152924 0 5px,#203c36 5px 10px);color:var(--paper)}
+.space.closed:before{display:none}
+.space.closed .shopname{font:700 12px/1.1 var(--mono);text-transform:uppercase;letter-spacing:.04em}
+.space.closing{outline:2px solid var(--gold);outline-offset:3px}
+.exit-actions{display:grid;gap:9px}
+.exit-actions button{border-color:var(--gold);color:var(--gold);text-align:left}
+.space.exit-choice{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold);background:#274137}
+.exit-label{position:absolute;top:-7px;left:50%;transform:translateX(-50%);padding:2px 6px;background:var(--gold);color:var(--ink);border-radius:5px;font:11px/1.1 var(--mono)}
 .space.reachable{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 2px 6px #0005;background:#274137}
 .space.selected,.space.on-route{background:#57421f;box-shadow:0 0 0 2px var(--gold);border-color:var(--gold);color:#fff5d9}
 .space.selected{background:#805922;box-shadow:0 0 0 3px var(--gold),0 0 14px #f4c05c66}
@@ -331,7 +335,7 @@ dialog table td:last-child,.audit-table td:last-child{font-family:var(--mono);wh
  .zoom{font-size:12px;padding:4px 8px}
  .street .sectionhead{margin-bottom:6px}
  .board-view{max-height:70vh}
- .board-view:has(.compact){max-height:75vh}
+ .board-view:has(.compact){max-height:82vh}
 }
 @media(max-width:520px){
  .street .sectionhead{gap:7px}

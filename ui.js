@@ -1,6 +1,6 @@
 (() => {
   const G=Game, app=document.getElementById('app');
-  const BUILD=9;
+  const BUILD=10;
   const buildLabel='<span class="build-number">Build '+BUILD+'</span>';
   const colors=['#f3bc43','#67c8c0','#eb836f','#99b5ef','#c6a1de'];
   const defaultNames=['Player 1','Player 2','Player 3','Player 4','Player 5'];
@@ -98,19 +98,22 @@
     const available=d && d[id]!==undefined;
     const step=route.indexOf(id), active=s.phase==='move'&&player(G.actor(s)).cops[cop]===id;
     const visiting=['claim','decision','result'].includes(s.phase)&&G.current(s).id===id;
+    const pending=G.relocation(s), exits=pending?.exits;
+    const exit=exits?.indexOf(id)??-1;
     const classes='space '+(pt.w<66?'narrow ':'')+(j?'junction':'shop')+(available?' reachable':'')+(target===id||visiting?' selected':'')+
-      (active?' origin':'')+(step>0?' on-route':'')+(loc.length>3?' busy':'');
-    const revealed=s.phase==='result'&&s.results.at(-1)?.id===id&&s.results.at(-1).cubes!==null;
+      (active?' origin':'')+(step>0?' on-route':'')+(loc.length>3?' busy':'')+(exit>=0?' exit-choice':'')+(card?.closed?' closed':'')+(pending?.id===id?' closing':'');
+    const revealed=!card?.closed&&s.phase==='result'&&s.results.at(-1)?.id===id&&s.results.at(-1).cubes!==null;
     const members=loc.map(x=>badge(x.i,x.n)).join('');
     const guard=!j&&G.guarded(s,id);
-    const label=placeName(id)+(j?' · Free':' · '+name(pt.owner))+(available?' · '+(d[id]===0?'Stay':d[id]+(d[id]===1?' space':' spaces')):'')+
+    const label=(exit>=0?(exit?'Right':'Left')+' · ':'')+placeName(id)+(j?' · Free':' · '+name(pt.owner))+(available?' · '+(d[id]===0?'Stay':d[id]+(d[id]===1?' space':' spaces')):'')+
       (guard?' · Guarded':'')+
       (loc.length?' · '+loc.map(x=>name(x.i)+' Cop '+(x.n+1)+(player(x.i).offDuty?.[x.n]?' (off duty)':'')).join(', '):'');
-    const inner=j?'<span class="junction-name">'+(pt.w<66?'Jct.':'Junction')+'</span>':
+    const inner=card?.closed?'<span class="shopname">Closed</span>':j?'<span class="junction-name">'+(pt.w<66?'Jct.':'Junction')+'</span>':
       '<span class="shopname">'+esc(card.name)+'</span>'+(revealed?cubeRow(s.results.at(-1).cubes):'');
-    const details=(available||step>0?'<span class="dist">'+(step>0?step:d[id]===0?(route.length>1?'Start':'Stay'):d[id])+'</span>':'')+
+    const details=(exit>=0?'<span class="exit-label">'+(exit?'Right':'Left')+'</span>':'')+(available||step>0?'<span class="dist">'+(step>0?step:d[id]===0?(route.length>1?'Start':'Stay'):d[id])+'</span>':'')+
       '<span class="badges">'+members+'</span>'+(guard?'<span class="guard-mark">Guarded</span>':'');
     const attrs='class="'+classes+'" style="'+position(pt)+'--seat:'+colors[pt.owner]+';width:'+pt.w+'px;height:'+pt.h+'px" title="'+label+'" aria-label="'+label+'" data-loc="'+id+'"';
+    if(exit>=0 && !bot(pending.owner))return '<button type="button" '+attrs+' data-act="relocate" data-val="'+id+'">'+inner+details+'</button>';
     return available?'<button type="button" '+attrs+' data-act="target" data-val="'+id+'" aria-pressed="'+(target===id)+'">'+inner+details+'</button>':
       '<div '+attrs+'>'+inner+details+'</div>';
   }
@@ -133,10 +136,12 @@
     }).join('');
     const ownerLabels=seats.map((pt,k)=>'<div class="seat '+((moving||s.phase==='market')&&k===i?'active':'')+
       '" style="'+position(pt)+'width:'+pt.w+'px;--seat:'+colors[k]+'">'+who(k)+'</div>').join('');
-    const morePay=s.round+(s.phase==='report'?1:0)<s.rounds;
-    const pay=morePay?tracks.map((pt,k)=>payTrack(k,pt)).join(''):'';
+    const pay=tracks.map((pt,k)=>payTrack(k,pt)).join('');
     const spots=s.players.map(p=>p.row.map(id=>space(id,d,points[id],path)).join('')).join('');
-    const insert=s.phase==='market'&&choice?gaps[i].map((pt,k)=>'<button type="button" aria-label="Insert '+(k===player(i).row.length?'at end':'before '+placeName(player(i).row[k]))+'" class="gap '+(slot===k?'picked':'')+'" data-act="gap" data-val="'+k+'" style="'+position(pt)+'">+</button>').join(''):'';
+    const insert=s.phase==='market'&&choice?gaps[i].map(pt=>{
+      const end=pt.at===0?'start':'end';
+      return '<button type="button" aria-label="Place at the '+end+' of your row" title="'+end+' of row" class="gap '+(slot===pt.at?'picked':'')+'" data-act="gap" data-val="'+pt.at+'" style="'+position(pt)+'">+</button>';
+    }).join(''):'';
     return lines+trail+ownerLabels+pay+spots+insert;
   }
   function drawBoard() {
@@ -148,32 +153,39 @@
     board.className='tabletop'+(layout.small?' compact':'');
     board.style.width=layout.width+'px';board.style.height=layout.height+'px';
     board.innerHTML=boardContent(layout);
-    const spot=board.querySelector('.selected,.gap.picked')||board.querySelector('.origin');
-    if(spot && viewport.scrollWidth>viewport.clientWidth) {
-      const center=spot.offsetLeft;
-      if(center<viewport.scrollLeft+spot.offsetWidth/2||center>viewport.scrollLeft+viewport.clientWidth-spot.offsetWidth/2)
-        viewport.scrollLeft=center-viewport.clientWidth/2;
-    }
-    if(spot && viewport.scrollHeight>viewport.clientHeight) {
-      const center=spot.offsetTop;
-      if(center<viewport.scrollTop+spot.offsetHeight/2||center>viewport.scrollTop+viewport.clientHeight-spot.offsetHeight/2)
-        viewport.scrollTop=center-viewport.clientHeight/2;
-    }
+    const spot=board.querySelector('.closing,.selected,.gap.picked')||board.querySelector('.origin');
+    // In a short viewport a stop can be visible even though the chart above it is clipped.
+    const seat=spot?.dataset.loc?layout.points[spot.dataset.loc].owner:G.actor(s);
+    const track=layout.tracks[seat];
+    if(!spot && !['market','move'].includes(s.phase))return;
+    const focus=spot||board.querySelector('[data-loc="'+G.junction(seat)+'"]');
+    if(!focus)return;
+    const x=focus.offsetLeft,y=focus.offsetTop;
+    const left=x-focus.offsetWidth/2-6, right=x+focus.offsetWidth/2+6;
+    const top=y-focus.offsetHeight/2-6, bottom=y+focus.offsetHeight/2+6;
+    if(left<viewport.scrollLeft||right>viewport.scrollLeft+viewport.clientWidth)
+      viewport.scrollLeft=x-viewport.clientWidth/2;
+    const chartTop=track.y-track.h/2-6;
+    const showChart=bottom-chartTop<=viewport.clientHeight && chartTop<=top && Math.abs(track.x-x)<viewport.clientWidth/2;
+    const upper=showChart?chartTop:top;
+    if(upper<viewport.scrollTop||bottom>viewport.scrollTop+viewport.clientHeight)
+      viewport.scrollTop=(upper+bottom-viewport.clientHeight)/2;
   }
   function street(){
     const moving=s.phase==='move';
     const layout=Board.layout(s,app.querySelector?.('.board-view')?.clientWidth || 900,enlarged);
     const i=G.actor(s), p=player(i);
-    const mobile=moving?'<div class="mobile-turn">'+who(i)+'<span>Cop '+(cop+1)+'</span>'+
+    const mobile=G.relocation(s)?'<div class="mobile-turn">'+who(i)+'<span>Choose left or right</span></div>':moving?'<div class="mobile-turn">'+who(i)+'<span>Cop '+(cop+1)+'</span>'+
       (G.onDuty(p,1-cop)&&!p.spent[1-cop]?btn('Switch cop','cop','switch',1-cop):'')+'</div>':
-      s.phase==='market'?'<div class="mobile-turn">'+who(i)+'<span>'+(choice?'Choose a +':'Choose a business')+'</span></div>':'';
+      s.phase==='market'?'<div class="mobile-turn">'+who(i)+'<span>'+(choice?'Choose either end':'Choose a business')+'</span></div>':'';
     return '<section class="street"><div class="sectionhead"><h2>Main Street</h2>'+
       '<div class="map-key"><span class="main-key">Street</span><span class="cross-key">Cross street</span></div>'+
       btn(enlarged?'Fit table':'Enlarge','zoom','zoom')+'</div>'+
       mobile+
       '<div class="board-view"><div class="tabletop" aria-label="Main Street, around the table">'+
       boardContent(layout)+'</div></div>'+
-      (moving?'<div class="map-note">Each road is one step. Only the last stop counts.'+(s.round<s.rounds?' Numbered cubes show pay due at cleanup.':'')+'</div>':'')+'</section>';
+      '<div class="map-note">'+(moving?'Each road is one step. Only the last stop counts. ':'')+
+      (s.round+(s.phase==='report'?1:0)>=s.rounds?'Final week: charts show pay already settled.':'Charts above the junctions show pay due at cleanup.')+'</div></section>';
   }
   function bank(){
     const data=report();
@@ -192,8 +204,8 @@
       const prompt=!affordable?'Not enough clean cash to open a business ('+price+').':
         s.round===s.rounds?'Final week: opening costs '+price+'. Even a $12 deposit only breaks even.':'Open one business for '+price+' or pass.';
       if(!choice) return title+'<p>'+prompt+'</p>'+shelf+btn('Pass','pass','stretch');
-      const label=slot===null?'Select a + in your row':slot===0?'Start of your row':slot===p.row.length?'End of your row':'Before '+(G.isJunction(p.row[slot])?'the junction':esc(s.cards[p.row[slot]].name));
-      return title+'<p>Place your new business using a + in your row.</p>'+shelf+'<div class="placement">'+label+'</div>'+
+      const label=slot===null?'Select a + at either end':slot===0?'Start of your row':'End of your row';
+      return title+'<p>Place your new business at either end of your row.</p>'+shelf+'<div class="placement">'+label+'</div>'+
       '<div class="actions">'+btn('Cancel','cancel')+btn('Place · '+price,'place','primary stretch','',slot===null)+'</div>';
     }
     const choices=p.cops.map((loc,n)=>G.onDuty(p,n)?btn(badge(i,n)+' Cop '+(n+1),'cop',cop===n?'picked':'',n,p.spent[n]):'').join('');
@@ -264,27 +276,38 @@
     // Older saves recorded the audit result net of the patrol fee.
     const payout=r.payout??(r.auditorNet+9);
     const auditor=line(open?(r.outcome==='clean'?'Auditor pays owner':'Auditor earns from bank'):'Auditor receives',signed(payout));
-    return title+'<div class="reveal">'+(open?cubeRow(r.cubes):'<span class="shutter"></span>')+'<h3>'+status+'</h3></div>'+
-      owner+auditor+
+    const result=title+'<div class="reveal">'+(open?cubeRow(r.cubes):'<span class="shutter"></span>')+'<h3>'+status+'</h3></div>'+owner+auditor;
+    return result+(r.outcome==='closed'?'<p>The cop stays here until cleanup. The owner then chooses left or right.</p>':'')+
       btn(s.decisions+1===s.visits.length?'Settle week':'Next visit','next','primary stretch');
+  }
+  function closurePanel(r){
+    const title='<div class="kicker">Cleanup · Week '+s.round+'</div><h2>'+esc(r.name)+'</h2>';
+    const prompt='<p>'+name(r.owner)+', move '+name(r.auditor)+'’s Cop '+(r.n+1)+' off your closed business. No new audit or guard.</p>';
+    return title+prompt+'<div class="exit-actions">'+r.exits.map((id,k)=>btn((k?'Right':'Left')+' · '+placeName(id),'relocate','stretch',id)).join('')+'</div>';
   }
   function journal(){
     return s.log.length?'<details class="journal"><summary>Week '+s.round+' activity</summary>'+s.log.map(x=>'<p>'+esc(x)+'</p>').join('')+'</details>':'';
   }
   function payTrack(i,pt=null){
     const p=player(i), preview=pt&&s.phase==='report';
-    const rates=p.cops.map((_,n)=>p.out?.[n]?0:G.quote(p,n));
+    const final=pt && s.round+(preview?1:0)>=s.rounds;
+    const rates=p.cops.map((_,n)=>{
+      if(final)return G.onDuty(p,n)?Math.max(G.FEE,G.quote(p,n)-G.RAISE):0;
+      return p.out?.[n]?0:G.quote(p,n);
+    });
     const cap=Math.max(G.FEE+G.RAISE*(s.rounds-2),...rates);
     const steps=[0];
     for(let rate=G.FEE;rate<=cap;rate+=G.RAISE)steps.push(rate);
-    const vertical=!pt||pt.vertical;
-    if(vertical)steps.reverse();
-    const label=name(i)+' · '+(preview?'Next cleanup':'Cleanup')+' pay: '+rates.map((rate,n)=>
-      'Cop '+(n+1)+' '+(rate?money(rate)+(G.onDuty(p,n)?'':' to hire'):'out for one week')).join(', ');
+    steps.reverse();
+    const heading=final?'Final week · paid':preview?'Next cleanup pay':'Cleanup pay';
+    const label=name(i)+' · '+heading+': '+rates.map((rate,n)=>{
+      const status=rate?money(rate)+(G.onDuty(p,n)?'':' to hire'):final?'out':'out for one week';
+      return 'Cop '+(n+1)+' '+status;
+    }).join(', ');
     const cells=steps.map(rate=>'<div class="pay-step"><span>'+(rate?money(rate):'Out')+'</span>'+
       rates.map((v,n)=>'<span class="pay-lane">'+(rate===v?'<b class="pay-cube'+(!G.onDuty(p,n)&&rate?' vacant':'')+'">'+(n+1)+'</b>':'')+'</span>').join('')+'</div>').join('');
     const style=(pt?position(pt):'')+'--seat:'+colors[i];
-    return '<div class="pay-track '+(pt?'street-pay':'private-pay')+(vertical?' vertical':'')+'" style="'+style+'" role="img" aria-label="'+label+'" title="'+label+'">'+cells+'</div>';
+    return '<div class="pay-track '+(pt?'street-pay':'private-pay')+' vertical" style="'+style+'" role="img" aria-label="'+label+'" title="'+label+'">'+cells+'</div>';
   }
   function cleanup(){
     const i=G.actor(s),p=player(i);
@@ -318,7 +341,8 @@
     '<div class="actions">'+btn('New game','new','primary stretch')+'</div></div>';
   }
   function publicGame(){
-    const panel=s.phase==='report'?'<div class="kicker">End of week '+s.round+'</div><h2>Settled</h2><p>Net profit includes opening costs, upkeep, fines and transfers. Exact cash balances remain private.</p>'+btn(s.round===s.rounds?'Reveal final balances':'Set next week’s books','advance','primary stretch'):
+    const pending=G.relocation(s);
+    const panel=pending?closurePanel(pending):s.phase==='report'?'<div class="kicker">End of week '+s.round+'</div><h2>Settled</h2><p>Net profit includes opening costs, upkeep, fines and transfers. Exact cash balances remain private.</p>'+btn(s.round===s.rounds?'Reveal final balances':'Set next week’s books','advance','primary stretch'):
       ['market','move'].includes(s.phase)?turnPanel():encounter();
     const updates=recent.length?recent:s.log.slice(-1);
     const activity=updates.length && ['market','move'].includes(s.phase)?'<div class="latest">'+
@@ -330,7 +354,7 @@
     if (!s) body=lobby();
     else if(s.phase==='market'&&funding) body=header()+fund();
     else {
-      const privatePhase=s.phase==='books'||s.phase==='cleanup'||s.phase==='end';
+      const privatePhase=s.phase==='books'||(s.phase==='cleanup'&&!G.relocation(s))||s.phase==='end';
       body=header()+(privatePhase?(s.phase==='end'?result():s.phase==='cleanup'?cleanup():books()):publicGame());
       if(error&&privatePhase) body+='<p class="error" role="alert">'+esc(error)+'</p>';
     }
@@ -373,7 +397,9 @@
         choice=val;slot=null;render();
         if(window.innerWidth<=960)app.querySelector?.('.street')?.scrollIntoView({block:'start'});
         return;
-      case 'gap':slot=+val;return render();
+      case 'gap':
+        if(+val!==0 && +val!==player(i).row.length)return;
+        slot=+val;return render();
       case 'cancel':choice=slot=null;funding=opened=false;draft=[];return render();
       case 'open-purchase':opened=true;draft=[Math.min(3,player(i).reserve)];return render();
       case 'place':
@@ -395,6 +421,7 @@
         G.offer(s,selectedOffer);break;
       case 'revise':selectedOffer=G.current(s).offer;s.phase='claim';return render();
       case 'walk':case 'inspect':G.decide(s,action==='inspect');break;
+      case 'relocate':if(!bot(G.actor(s)))G.relocate(s,val);break;
       case 'next':G.next(s);break;
       case 'bot':Bots.act(s);break;
       case 'advance':G.advance(s);break;

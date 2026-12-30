@@ -47,7 +47,8 @@ const Game = (() => {
     });
     return s;
   }
-  const actor = s => (s.lead+s.turn) % s.players.length;
+  const relocation = s => s.phase==='cleanup' ? s.results.find(r=>r.exits && !r.destination) : undefined;
+  const actor = s => relocation(s)?.owner ?? (s.lead+s.turn) % s.players.length;
   const businesses = p => p.row.filter(id=>!isJunction(id));
   const current = s => s.visits[s.decisions];
   const cross = (s,i) => s.players.length===4 ? [(i+2)%4] : [(i+2)%5,(i+3)%5];
@@ -84,7 +85,7 @@ const Game = (() => {
   }
   function guarded(s, id) {
     const owner=s.players[s.cards[id].owner];
-    return owner.cops.some((pos,n)=>pos===id && onBoard(s,owner,n) && owner.spent[n] && !owner.offDuty?.[n]);
+    return owner.cops.some((pos,n)=>pos===id && onBoard(s,owner,n) && owner.spent[n] && !owner.offDuty?.[n] && !owner.relocated?.[n]);
   }
   // One paid visitor leads each visit. A paid guard can cancel it in either order.
   function duty(s, i, id) {
@@ -119,7 +120,10 @@ const Game = (() => {
       s.turn=0; s.phase='market'; s.initial=false;
       s.market=s.deck.splice(-s.players.length);
       s.visits=[];s.decisions=0;s.results=[];s.log=[];
-      for (const p of s.players) {p.paid=0;p.opening=0;p.pending=0;p.spent=[false,false];p.offDuty=p.cops.map((_,n)=>!onDuty(p,n));}
+      for (const p of s.players) {
+        p.paid=0;p.opening=0;p.pending=0;
+        p.spent=[false,false];p.relocated=[false,false];p.offDuty=p.cops.map((_,n)=>!onDuty(p,n));
+      }
     }
   }
   function open(s, id=null, at=0, cubes=0) {
@@ -127,7 +131,8 @@ const Game = (() => {
     const i=actor(s), p=s.players[i];
     if (id!==null) {
       const idx=s.market.findIndex(x=>x.id===id);
-      check(idx>=0 && Number.isInteger(at) && at>=0 && at<=p.row.length);
+      check(idx>=0);
+      check(at===0 || at===p.row.length,'Open a business at either end of your row.');
       check(Number.isInteger(cubes) && cubes>=0 && cubes<=Math.min(3,p.reserve));
       check(p.cash>=OPEN_COST,'Opening a business costs $'+OPEN_COST+' in clean cash.');
       const card=s.market.splice(idx,1)[0];
@@ -230,7 +235,8 @@ const Game = (() => {
     // Reserve accepted offers until settlement so they cannot be spent twice.
     s.results.push({...v, name:card.name, outcome, cubes:inspect?card.cubes:null, payout, transfer, fine});
     s.log.push(who.name+' · '+card.name+' — '+(fine?'$'+fine+' fine':outcome)+(inspect?' ('+card.cubes+' white)':'')+'.');
-    if(outcome==='closed') closeBusiness(s,v);
+    // Keep the flipped card and its occupants in place until all visits are resolved.
+    if(outcome==='closed')card.closed=true;
     s.phase='result';
   }
   function closeBusiness(s, v) {
@@ -240,21 +246,48 @@ const Game = (() => {
     delete s.cards[v.id];
     for(const {i,n} of occupants(s,v.id)) s.players[i].cops[n]=junction(i);
   }
+  function queueClosures(s) {
+    const ring=s.players.flatMap(p=>p.row);
+    for(const r of s.results) {
+      if(r.outcome!=='closed' || !s.cards[r.id])continue;
+      // Older saves may have a pending closure without a flipped card.
+      if(!s.cards[r.id].closed){closeBusiness(s,r);continue;}
+      const k=ring.indexOf(r.id);
+      r.exits=[-1,1].map(step=>{
+        let j=k;
+        do {j=(j+step+ring.length)%ring.length;} while(s.cards[ring[j]]?.closed);
+        return ring[j];
+      });
+    }
+  }
+  function relocate(s,id) {
+    const r=relocation(s);
+    check(r && r.exits.includes(id),'The owner must choose an adjacent stop on Main Street.');
+    const p=s.players[r.auditor];
+    r.destination=id;
+    p.cops[r.n]=id;
+    closeBusiness(s,r);
+    // This is displacement, not another patrol. It neither guards nor starts a visit.
+    p.relocated??=[false,false];
+    p.relocated[r.n]=true;
+    const label=isJunction(id)?s.players[+id.slice(1)].name+'’s junction':s.cards[id].name;
+    s.log.push(s.players[r.owner].name+' sent '+p.name+'’s Cop '+(r.n+1)+' to '+label+'.');
+    if(!relocation(s) && s.round===s.rounds)finishWeek(s);
+  }
   function next(s) {
     check(s.phase==='result');
     if (++s.decisions<s.visits.length) s.phase='claim';
     else settle(s);
   }
   function settle(s) {
-    // A Build 5 save may still have a pending closure or an income forfeiture.
-    for(const r of s.results) if(r.outcome==='closed' && s.cards[r.id]) closeBusiness(s,r);
+    queueClosures(s);
     const audited=new Map(s.results.map(r=>[r.id,r]));
     for(const p of s.players){
       // The missed week is complete. A replacement can now be hired at base pay.
       p.out=[false,false];
       let gross=0,biggest=0;
       for(const id of businesses(p)){
-        const r=audited.get(id), earnings=r?.outcome==='warning'?0:income(s.cards[id].cubes);
+        const r=audited.get(id), earnings=s.cards[id].closed||r?.outcome==='warning'?0:income(s.cards[id].cubes);
         gross+=earnings;
         biggest=Math.max(biggest,earnings-(r?.fine??0));
       }
@@ -264,11 +297,11 @@ const Game = (() => {
       p.last={gross,profit,paid:p.paid,opening,adjustment:p.pending,biggest};
     }
     s.turn=0;
-    if(s.round===s.rounds) finishWeek(s);
-    else s.phase='cleanup';
+    s.phase='cleanup';
+    if(s.round===s.rounds && !relocation(s)) finishWeek(s);
   }
   function upkeep(s, ready) {
-    check(s.phase==='cleanup' && s.round<s.rounds);
+    check(s.phase==='cleanup' && s.round<s.rounds && !relocation(s));
     const p=s.players[actor(s)];
     check(Array.isArray(ready) && ready.length===2 && ready.every(v=>typeof v==='boolean'));
     const cost=upkeepCost(p,ready);
@@ -301,7 +334,7 @@ const Game = (() => {
     s.round++;s.lead=(s.lead+1)%s.players.length;s.turn=0;s.phase='books';
   }
   return {create,actor,businesses,current,cross,places,distances,routes,occupants,reachable,onDuty,canHold,targets,open,guarded,duty,passMove,
-    setBooks,move,offerLimit,offer,decide,next,upkeep,advance,resume,isJunction,junction,income,reportBand,
+    setBooks,move,offerLimit,offer,decide,relocation,relocate,next,upkeep,advance,resume,isJunction,junction,income,reportBand,
     quote,upkeepCost,FEE,RAISE,OPEN_COST,AUDIT,DAMAGES,ALLOWANCE,REACH};
 })();
 if (typeof module!=='undefined') module.exports=Game;

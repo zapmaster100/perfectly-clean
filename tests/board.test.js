@@ -9,7 +9,7 @@ test('every road represents exactly one graph edge, with no new stops at the cen
   for(const n of [4,5]){
     const s=table(n);
     for(const p of s.players) G.setBooks(s,[2,2]);
-    for(let i=0;i<n;i++) G.open(s,s.market[0].id,i%3,1);
+    for(let i=0;i<n;i++) G.open(s,s.market[0].id,i%2?s.players[i].row.length:0,1);
     const map=Board.layout(s,870);
     const graph=G.places(s);
     const edges=map.roads.flatMap(({a,b})=>[a+':'+b,b+':'+a]);
@@ -17,7 +17,7 @@ test('every road represents exactly one graph edge, with no new stops at the cen
     assert.deepEqual(edges.sort(),Object.entries(graph).flatMap(([a,bs])=>bs.map(b=>a+':'+b)).sort());
     assert.equal(map.roads.filter(r=>r.cross).length,n===4?2:5);
     assert.equal(Object.keys(map.points).length,n*4);
-    for(const p of s.players) assert.equal(map.gaps[s.players.indexOf(p)].length,p.row.length+1);
+    for(const p of s.players) assert.deepEqual(map.gaps[s.players.indexOf(p)].map(g=>g.at),[0,p.row.length]);
   }
 });
 test('routes can pass an occupied business or end there',()=>{
@@ -67,7 +67,7 @@ test('cross streets leave the junction without running under a neighbouring card
   for(const n of [4,5]){
     const s=table(n);
     for(const p of s.players) G.setBooks(s,[2,2]);
-    for(let i=0;i<n;i++) G.open(s,s.market[0].id,i%4,1);
+    for(let i=0;i<n;i++) G.open(s,s.market[0].id,i%2?s.players[i].row.length:0,1);
     for(const width of [320,390,550,840,950,1200]){
       const {roads,points}=Board.layout(s,width);
       for(const link of roads.filter(r=>r.cross)) {
@@ -97,12 +97,56 @@ test('two-lane pay tracks stay inside the table and clear of labels and stops',(
         const {points,seats,tracks,height,width:w,small}=Board.layout(s,width);
         assert.equal(tracks.length,n);
         // Eight-week game: seven price steps and an Out space, plus borders.
-        const boxes=tracks.map(t=>({...t,w:t.vertical?(small?50:60):(small?145:185),h:t.vertical?(small?113:137):(small?41:50)}));
+        const boxes=tracks;
+        for(const [i,t] of tracks.entries()){
+          const j=points[G.junction(i)];
+          assert.equal(t.x,j.x);assert.ok(t.y+t.h/2<j.y-j.h/2);
+          assert.equal(t.w,small?54:68);assert.equal(t.h,small?121:153);
+        }
         const labels=seats.map(t=>({...t,h:small?21:28}));
         for(const [i,a] of boxes.entries()){
           assert.ok(a.x-a.w/2>=0 && a.x+a.w/2<=w && a.y-a.h/2>=0 && a.y+a.h/2<=height);
           for(const b of [...Object.values(points),...labels,...boxes.slice(i+1)]){
             assert.ok(Math.abs(a.x-b.x)>=(a.w+b.w)/2||Math.abs(a.y-b.y)>=(a.h+b.h)/2,JSON.stringify({width,a,b}));
+          }
+        }
+      }
+    }
+  }
+});
+
+test('all charts and the two end markers stay clear on uneven rows and after closures',()=>{
+  const intersects=(a,b)=>Math.abs(a.x-b.x)<(a.w+b.w)/2 && Math.abs(a.y-b.y)<(a.h+b.h)/2;
+  for(const n of [4,5])for(const rounds of [4,6,8]){
+    const s=table(n);s.rounds=rounds;
+    for(const sizes of [[1,1,1,1,1],[3,3,3,3,3],[4,2,7,5,1],[10,6,1,9,5],[3,8,6,6,4]]){
+      for(const [i,p] of s.players.entries()){
+        p.row=Array.from({length:sizes[i]},(_,k)=>'b'+i+'-'+k);
+        p.row[i%2?0:sizes[i]-1]=G.junction(i);
+      }
+      for(const width of [320,360,390,520,560,720,890,1110]){
+        const map=Board.layout(s,width);
+        const {tracks,points,gaps,roads,seats,small}=map;
+        const labels=seats.map(t=>({...t,h:small?21:28}));
+        const boxes=[...Object.values(points),...labels,...tracks];
+        for(const [k,t] of tracks.entries()){
+          assert.equal(t.x,points[G.junction(k)].x);
+          assert.ok(t.y+t.h/2<points[G.junction(k)].y-points[G.junction(k)].h/2);
+          for(const b of boxes)if(t!==b)assert.ok(!intersects(t,b));
+          assert.deepEqual(gaps[k].map(g=>g.at),[0,s.players[k].row.length]);
+          for(const g of gaps[k]){
+            const marker={...g,w:small?28:31,h:small?28:31};
+            for(const b of boxes)assert.ok(!intersects(marker,b));
+          }
+        }
+        for(const road of roads){
+          const path=road.bends||[points[road.a],points[road.b]];
+          for(let k=1;k<path.length;k++){
+            const a=path[k-1],b=path[k];
+            for(let j=0;j<=20;j++){
+              const t=j/20, pixel={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,w:0,h:0};
+              for(const track of tracks)assert.ok(!intersects(pixel,track));
+            }
           }
         }
       }

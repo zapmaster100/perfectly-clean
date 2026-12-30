@@ -62,7 +62,7 @@ test('a solo player can complete a game with the displayed controls',()=>{
     let steps=0;
     while(!t.read().includes('Final balances')){
       assert.ok(steps++<200,'stuck: '+t.read().slice(0,900));
-      const available=['open-books','open-purchase','seal','place','gap','buy','claim','bot','inspect','next','open-upkeep','pay-upkeep','advance'].find(k=>t.options(k).length);
+      const available=['open-books','open-purchase','seal','place','gap','buy','claim','bot','inspect','next','relocate','open-upkeep','pay-upkeep','advance'].find(k=>t.options(k).length);
       if(available)t.click(available);
       else{
         const stop=t.options('target').find(x=>x.startsWith('b'))||t.options('target')[0];
@@ -145,7 +145,8 @@ test('purchase confirmation shows the price and remaining cash, and cancellation
   for(let i=0;i<4;i++){t.click('open-books');t.click('seal');}
   assert.match(t.read(),/Open one business for \$12/);
   for(let k=0;k<2;k++){
-    t.click('buy');t.click('gap');t.click('place');t.click('open-purchase');
+    t.click('buy');assert.deepEqual(t.options('gap'),['0','3']);
+    t.click('gap',k?'0':'3');t.click('place');t.click('open-purchase');
     assert.match(t.read(),/Clean cash after opening<\/span><strong>\$6/);
     assert.doesNotMatch(t.read(),/enough to put a cop on duty/);
     assert.match(t.read(),/Open · \$12/);
@@ -182,13 +183,24 @@ test('an audit previews all payouts, then reveals the correct fine or immediate 
     t.click('inspect');assert.match(t.read(),new RegExp('aria-label="'+n+' white cubes"'));
     const location=new RegExp('data-loc="'+shop+'"');
     if(n===0){
-      assert.match(t.read(),/Business closed/);assert.doesNotMatch(t.read(),location);
+      assert.match(t.read(),/Business closed/);assert.match(t.read(),location);
+      assert.match(t.read(),/shop closed selected|shop selected closed/);
+      assert.deepEqual(t.options('relocate'),[]);
     }else{
       assert.match(t.read(),/Business stays open/);assert.match(t.read(),location);
       assert.ok(t.read().includes('Fine paid to bank</span><strong>−$'+(n===1?9:3)));
     }
     assert.ok(t.read().includes('Auditor earns from bank</span><strong>'+['+$18','+$12','+$6'][n]));
-    t.click('next');finishCleanup(t);assert.match(t.read(),/Bank report/);assert.doesNotMatch(t.read(),/class="cubes"/);
+    t.click('next');
+    if(n===0){
+      assert.match(t.read(),/Player 3, move Player 1’s Cop 1/);
+      assert.match(t.read(),/Left · /);assert.match(t.read(),/Right · Player 3’s junction/);
+      assert.equal(new Set(t.options('relocate')).size,2);
+      assert.deepEqual(t.options('open-upkeep'),[]);
+      t.click('relocate','j2');
+    }
+    finishCleanup(t);assert.match(t.read(),/Bank report/);assert.doesNotMatch(t.read(),/class="cubes"/);
+    if(n===0)assert.doesNotMatch(t.read(),location);
   }
 });
 test('each player chooses upkeep privately and an unpaid cop cannot move or guard',()=>{
@@ -213,4 +225,22 @@ test('each player chooses upkeep privately and an unpaid cop cannot move or guar
   t.click('open-upkeep');
   assert.match(t.read(),/Hire · \$6/);assert.match(t.read(),/Keep · \$9/);
   t.click('retain','0');t.click('retain','1');assert.match(t.read(),/Pay \$15/);
+});
+
+test('every junction has a vertical pay ladder, including in the final week',()=>{
+  for(const n of [4,5]){
+    const t=build();t.click('mode','table');t.select('count',String(n));t.select('weeks','4');t.click('start');
+    for(let week=1;week<=4;week++){
+      for(let k=0;k<n;k++){t.click('open-books');t.click('seal');}
+      assert.equal(t.read().match(/class="pay-track street-pay vertical"/g).length,n);
+      assert.match(t.read(),/\$12<\/span>.*\$9<\/span>.*\$6<\/span>.*Out<\/span>/);
+      if(week===4)assert.match(t.read(),/Final week · paid: Cop 1 \$12, Cop 2 out/);
+      for(let k=0;k<n;k++)t.click('pass');
+      for(let k=0;k<n;k++)t.click('pass-move');
+      if(week<4){
+        for(let k=0;k<n;k++){t.click('open-upkeep');t.click('retain','0');t.click('pay-upkeep');}
+        t.click('advance');
+      }
+    }
+  }
 });

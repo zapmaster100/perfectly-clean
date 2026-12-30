@@ -96,7 +96,14 @@ const Bots = (() => {
       case 'claim': return claim(s,random);
       case 'decision': return decide(s,random);
       case 'result': return G.next(s);
-      case 'cleanup': return cleanup(s);
+      case 'cleanup': {
+        const r=G.relocation(s);
+        if(!r)return cleanup(s);
+        // The owner prefers a stop away from their own shops, using only public locations.
+        const outside=r.exits.filter(id=>s.cards[id]?.owner!==r.owner);
+        const options=outside.length?outside:r.exits;
+        return G.relocate(s,options[Math.floor(random()*options.length)]);
+      }
       case 'report': return G.advance(s);
     }
   }
